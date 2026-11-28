@@ -1,8 +1,16 @@
 from django.contrib.auth import get_user_model
 from django.urls import reverse
 from rest_framework.test import APITestCase
-
 from .models import Author, Category, Resource, ResourceFile ,  FileVersion
+from django.db import IntegrityError, transaction
+from django.test import TestCase
+from django.utils import timezone
+from datetime import timedelta
+
+from users.models import User
+from .models import AccessGrant, Plan, Resource, Subscription, ActivityLog
+
+
 class ResourceSearchTests(APITestCase):
     def test_guest_can_search_by_title_and_author(self):
         author = Author.objects.create(name="مریم بهرامی")
@@ -488,3 +496,32 @@ class ResourceContractTests(APITestCase):
         self.assertEqual(statuses[public_book.title], "full")
         self.assertEqual(statuses[registered_book.title], "full")
         self.assertEqual(statuses[subscription_book.title], "none")
+
+class ExtraModelTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("u1", "u1@example.com", "Str0ng-Pass-123")
+        self.plan = Plan.objects.create(name="ماهانه", duration_days=30)
+        self.resource = Resource.objects.create(title="کتاب")
+
+    def test_subscription_end_must_be_after_start(self):
+        now = timezone.now()
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            Subscription.objects.create(
+                user=self.user, plan=self.plan, start_date=now, end_date=now - timedelta(days=1))
+
+    def test_grant_requires_exactly_one_grantee_and_target(self):
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            AccessGrant.objects.create(resource=self.resource, operation="read")  # بدون مقصد
+        AccessGrant.objects.create(user=self.user, resource=self.resource, operation="read")
+
+    def test_plan_duration_must_be_positive(self):
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            Plan.objects.create(name="بد", duration_days=0)
+
+
+    def test_log_action_records_actor_and_result(self):
+        from .audit import log_action
+        log_action(self.user, "resource.publish", "resource", self.resource.id, success=True)
+        log = ActivityLog.objects.get()
+        self.assertEqual(log.actor, self.user)
+        self.assertEqual(log.result, "success")
