@@ -1,4 +1,4 @@
-# قرارداد API (نسخه ۱.۲)
+# قرارداد API نسخه ۱.۳
 
 آدرس پایه: `/api/` | فرمت: JSON | احراز هویت: هدر `Authorization: Bearer <access>`
 
@@ -197,4 +197,51 @@
 ### خطای فایل تکراری (409)
 ```json
 { "code": "duplicate_file", "message": "این فایل قبلاً در سامانه ثبت شده است.", "existing_resource_id": "3f1c0a52-7b1e-4c1d-9a55-2b6f0e1d9c11" }
+```
+
+
+## دریافت فایل
+
+مطالعه و دانلود دو عملیات جدا هستند و هرکدام مجوز مستقل دارد (طبق `permissions` جزئیات منبع). فایل خصوصی آدرس عمومی یا دائمی ندارد و هر درخواست مجوز را دوباره بررسی می‌کند.
+
+| متد | آدرس | مجوز لازم | پاسخ موفق |
+|---|---|---|---|
+| GET | `/resources/{id}/read/` | `read` | 200 باینری، `Content-Disposition: inline` |
+| GET | `/resources/{id}/download/` | `download` | 200 باینری، `Content-Disposition: attachment` |
+| GET | `/resources/{id}/preview/` | `preview` | در اسپرینت ۱ پیاده نمی‌شود؛ 501 `not_implemented` |
+
+### انتخاب فایل
+- پارامتر اختیاری `?file=<id>`: مقدار آن همان `files[].id` در جزئیات منبع است.
+- بدون این پارامتر، فایل با کمترین `id` از فایل‌های منبع داده می‌شود.
+- همیشه نسخه جاری فایل داده می‌شود.
+- مقدار غیرعددی برای `file`: 400 `validation_error`. شناسه ناموجود یا متعلق به منبع دیگر: 404 `not_found`.
+
+### ترتیب بررسی و کدهای خطا
+1. توکن نامعتبر یا حساب غیرفعال: 401 `unauthorized`.
+2. اگر کاربر حتی اجازه دیدن اطلاعات منبع را ندارد (مثلاً منبع محرمانه یا پیش‌نویس برای غیرکتابدار): **404** `not_found`، تا وجود منبع فاش نشود.
+3. اگر اطلاعات منبع را می‌بیند ولی مجوز همان عملیات (`read` یا `download`) را ندارد: **403** `forbidden`.
+4. منبع فایلی ندارد: 404 `not_found`.
+
+همه خطاها همان JSON قالب بخش «فرمت خطا» هستند.
+
+### هدرهای پاسخ
+- `Content-Type`: `application/pdf` یا `application/epub+zip`
+- `Content-Disposition` با نام فایل اصلی. این هدر در `CORS_EXPOSE_HEADERS` قرار می‌گیرد، ولی فرانت نام را از `files[].original_name` می‌گیرد.
+- `Cache-Control: private, no-store`
+- `X-Content-Type-Options: nosniff`
+
+### نکات فرانت
+- فایل با درخواست احراز هویت‌شده و `responseType: "blob"` گرفته می‌شود و با `URL.createObjectURL` نمایش داده یا ذخیره می‌شود. توکن هرگز در آدرس نمی‌آید.
+- چون پاسخ blob است، بدنه خطا هم blob می‌آید: ابتدا `await error.response.data.text()` و بعد `JSON.parse`.
+- `permissions.preview` در اسپرینت ۱ همیشه `false` است و دکمه پیش‌نمایش غیرفعال می‌ماند.
+- `file_type` در فهرست و جزئیات اگر منبع هنوز فایلی ندارد `null` است.
+
+نمونه 501:
+```json
+{ "code": "not_implemented", "message": "پیش‌نمایش در این نسخه پشتیبانی نمی‌شود." }
+```
+
+نمونه 403:
+```json
+{ "code": "forbidden", "message": "شما مجوز دانلود این منبع را ندارید." }
 ```
