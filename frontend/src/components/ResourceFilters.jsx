@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { faNumber } from '../utils/format.js'
 import { FILE_TYPE_LABELS, LANGUAGE_LABELS } from '../utils/labels.js'
 import './forms.css'
 import './resource-list.css'
@@ -50,24 +51,34 @@ export default function ResourceFilters({ values, categories, hasFilters, onChan
         />
       </form>
 
-      <div className="field">
-        <label className="field__label" htmlFor="filter-category">
+      <details className="multi-filter">
+        <summary className="field__input multi-filter__summary">
           دسته‌بندی
-        </label>
-        <select
-          id="filter-category"
-          className="field__input"
-          value={values.category}
-          onChange={(event) => onChange({ category: event.target.value, page: '' })}
-        >
-          <option value="">همه</option>
-          {categories.map((category) => (
-            <option key={category.id} value={category.id}>
-              {category.name}
-            </option>
-          ))}
-        </select>
-      </div>
+          {values.category.length > 0 && <span className="multi-filter__count"> ({faNumber(values.category.length)} انتخاب)</span>}
+        </summary>
+        <fieldset className="multi-filter__options">
+          <legend className="visually-hidden">دسته‌بندی (می‌توانید چند مورد انتخاب کنید)</legend>
+          {categories.map((category) => {
+            const id = String(category.id)
+            const checked = values.category.includes(id)
+            return (
+              <label key={id} className="multi-filter__option">
+                <input
+                  type="checkbox"
+                  checked={checked}
+                  onChange={() =>
+                    onChange({
+                      category: checked ? values.category.filter((value) => value !== id) : [...values.category, id],
+                      page: '',
+                    })
+                  }
+                />
+                {category.name}
+              </label>
+            )
+          })}
+        </fieldset>
+      </details>
 
       <div className="field">
         <label className="field__label" htmlFor="filter-language">

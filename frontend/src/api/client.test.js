@@ -88,3 +88,16 @@ describe('client: refresh خودکار توکن (قرارداد ۱.۱)', () => {
     await expect(client.get('/resources/')).rejects.toMatchObject({ response: { status: 401 } })
   })
 })
+
+describe('client: ارسال پارامترهای آرایه‌ای (قرارداد ۱.۲)', () => {
+  it('category چندمقداری به شکل category=1&category=2 می‌رود، نه category[]=1', async () => {
+    let sentUrl = ''
+    client.defaults.adapter = (config) => {
+      sentUrl = client.getUri(config)
+      return reply(config, 200, {})
+    }
+    await client.get('/resources/', { params: { page: 1, category: ['1', '2'] } })
+    expect(sentUrl).toContain('category=1&category=2')
+    expect(sentUrl).not.toContain('[]')
+  })
+})

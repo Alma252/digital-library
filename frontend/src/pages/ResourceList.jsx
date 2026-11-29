@@ -11,7 +11,7 @@ import useResourceList from '../hooks/useResourceList.js'
 import { faNumber } from '../utils/format.js'
 import '../components/resource-list.css'
 
-const FILTER_KEYS = ['search', 'category', 'language', 'file_type']
+const FILTER_KEYS = ['search', 'language', 'file_type']
 
 /** پیام مناسب هر نوع خطا. چهار حالت (بارگذاری، خطای سرور، بدون نتیجه، بدون مجوز) از هم جدا هستند. */
 function ErrorState({ error, onRetry, isAuthenticated }) {
@@ -50,11 +50,15 @@ export default function ResourceList() {
 
   // همه‌چیز در URL نگه داشته می‌شود: دکمه برگشت، رفرش و اشتراک لینک درست کار می‌کنند.
   const page = Math.max(1, Number(searchParams.get('page')) || 1)
-  const filters = Object.fromEntries(FILTER_KEYS.map((key) => [key, searchParams.get(key) || '']))
-  const hasFilters = FILTER_KEYS.some((key) => filters[key])
+  const filters = {
+    ...Object.fromEntries(FILTER_KEYS.map((key) => [key, searchParams.get(key) || ''])),
+    category: searchParams.getAll('category').filter(Boolean), // چندمقداری: ?category=1&category=2
+  }
+  const hasFilters = FILTER_KEYS.some((key) => filters[key]) || filters.category.length > 0
 
   const params = { page }
   for (const key of FILTER_KEYS) if (filters[key]) params[key] = filters[key]
+  if (filters.category.length > 0) params.category = filters.category
 
   const { status, data, error, reload } = useResourceList(params)
 
@@ -70,8 +74,8 @@ export default function ResourceList() {
       setSearchParams((previous) => {
         const next = new URLSearchParams(previous)
         for (const [key, value] of Object.entries(changes)) {
-          if (value) next.set(key, value)
-          else next.delete(key)
+          next.delete(key)
+          for (const item of [].concat(value)) if (item) next.append(key, item)
         }
         return next
       }, options)
@@ -80,7 +84,7 @@ export default function ResourceList() {
   )
 
   const clearFilters = useCallback(() => {
-    update({ search: '', category: '', language: '', file_type: '', page: '' })
+    update({ search: '', category: [], language: '', file_type: '', page: '' })
   }, [update])
 
   // شماره صفحه نامعتبر (مثلاً ?page=99): بی‌صدا به صفحه ۱ برمی‌گردیم (SRCH-13)

@@ -79,4 +79,10 @@ describe('ResourceCard (SRCH-12، SRCH-11)', () => {
     renderCard({ status: 'published' })
     expect(screen.queryByText('منتشرشده')).not.toBeInTheDocument()
   })
+
+  it('منبع بدون فایل (file_type: null): نشان «بدون فایل»، نه نشان خالی (قرارداد ۱.۳)', () => {
+    renderCard({ file_type: null })
+    expect(screen.getByText('بدون فایل')).toBeInTheDocument()
+    expect(screen.queryByText('PDF')).not.toBeInTheDocument()
+  })
 })

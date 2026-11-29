@@ -63,7 +63,29 @@ describe('صفحه فهرست منابع (VIEW-01، VIEW-04، SRCH)', () => {
     renderList('/?language=en&category=3')
     await screen.findByText('۳ منبع')
     expect(screen.getByLabelText('زبان')).toHaveValue('en')
-    expect(screen.getByLabelText('دسته‌بندی')).toHaveValue('3')
+    expect(screen.getByRole('checkbox', { name: 'علوم کامپیوتر' })).toBeChecked()
+    expect(screen.getByRole('checkbox', { name: 'ادبیات' })).not.toBeChecked()
+  })
+
+  it('دسته‌بندی چندانتخابی: هر انتخاب در URL تکرار می‌شود و شمارنده نشان داده می‌شود', async () => {
+    renderList()
+    await screen.findByText(/صفحه ۱ از ۳/)
+
+    await userEvent.click(screen.getByRole('checkbox', { name: 'ادبیات' }))
+    await waitFor(() => expect(where()).toBe('/?category=1'))
+    await userEvent.click(screen.getByRole('checkbox', { name: 'تاریخ' }))
+    await waitFor(() => expect(where()).toBe('/?category=1&category=2'))
+
+    expect(screen.getByRole('checkbox', { name: 'ادبیات' })).toBeChecked()
+    expect(screen.getByRole('checkbox', { name: 'تاریخ' })).toBeChecked()
+    expect(screen.getByText('(۲ انتخاب)')).toBeInTheDocument()
+  })
+
+  it('برداشتن تیک یک دسته، فقط همان را از URL برمی‌دارد', async () => {
+    renderList('/?category=1&category=2&page=2')
+    await screen.findByRole('checkbox', { name: 'ادبیات' })
+    await userEvent.click(screen.getByRole('checkbox', { name: 'ادبیات' }))
+    await waitFor(() => expect(where()).toBe('/?category=2'))
   })
 
   it('جست‌وجو بعد از مکث تایپ اعمال می‌شود و «ي» عربی هم پیدا می‌کند', async () => {

@@ -83,6 +83,19 @@ describe('mock: فهرست منابع (مطابق قرارداد)', () => {
     expect(data.results.some((item) => item.title.startsWith('فلسفه علم'))).toBe(true)
   })
 
+  it('category چندمقداری: رابطه «یا» — اجتماع نتیجه‌های هر دسته', async () => {
+    const only = async (category) => (await mock.listResources({ category, page_size: 50 })).results.map((item) => item.id)
+    const [history, philosophy] = [await only(2), await only(4)]
+    const both = (await mock.listResources({ category: ['2', '4'], page_size: 50 })).results.map((item) => item.id)
+    expect(new Set(both)).toEqual(new Set([...history, ...philosophy]))
+    expect(both.length).toBeGreaterThan(history.length)
+  })
+
+  it('category چندمقداری در لینک next هم تکرار می‌شود', async () => {
+    const data = await mock.listResources({ category: ['1', '2', '3'], page_size: 2 })
+    expect(data.next).toContain('category=1&category=2&category=3')
+  })
+
   it('فیلترهای مختلف با «و» ترکیب می‌شوند (SRCH-06)', async () => {
     const data = await mock.listResources({ language: 'fa', file_type: 'epub', category: 1, page_size: 50 })
     expect(data.results.length).toBeGreaterThan(0)
