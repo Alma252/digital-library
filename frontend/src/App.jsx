@@ -4,12 +4,15 @@ import Login from './pages/Login'
 import Register from './pages/Register'
 import ResourceDetail from './pages/ResourceDetail'
 import ResourceList from './pages/ResourceList'
+import ResourceForm from './pages/ResourceForm'
 
 export default function App() {
   return (
     <Routes>
       <Route element={<Layout />}>
         <Route index element={<ResourceList />} />
+        <Route path="resources/new" element={<ResourceForm />} />
+        <Route path="resources/:id/edit" element={<ResourceForm />} />
         <Route path="resources/:id" element={<ResourceDetail />} />
         <Route path="login" element={<Login />} />
         <Route path="register" element={<Register />} />

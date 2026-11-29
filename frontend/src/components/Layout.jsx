@@ -2,6 +2,8 @@ import { Link, Outlet } from 'react-router-dom'
 import { useAuth } from '../context/useAuth.js'
 import './layout.css'
 
+const canManage = (user) => user?.role === 'admin' || user?.role === 'librarian'
+
 export default function Layout() {
   const { user, logout } = useAuth()
 
@@ -15,6 +17,7 @@ export default function Layout() {
           {user ? (
             <>
               <span className="header__user">{user.username}</span>
+              {canManage(user) && <Link to="/resources/new">ثبت منبع</Link>}
               <button type="button" className="header__logout" onClick={logout}>
                 خروج
               </button>

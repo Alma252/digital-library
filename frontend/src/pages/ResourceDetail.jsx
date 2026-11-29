@@ -60,7 +60,7 @@ function ErrorState({ error, onRetry, isAuthenticated, backLink }) {
 export default function ResourceDetail() {
   const { id } = useParams()
   const location = useLocation()
-  const { isAuthenticated } = useAuth()
+  const { isAuthenticated, user } = useAuth()
   const { status, data: resource, error, reload } = useResource(id)
   const [notice, setNotice] = useState('')
 
@@ -97,6 +97,9 @@ export default function ResourceDetail() {
       <>
         <header className="detail__header">
           <h1 dir="auto">{title}</h1>
+          {(user?.role === 'admin' || user?.role === 'librarian') && (
+            <Link className="detail__back" to={`/resources/${id}/edit`}>ویرایش منبع</Link>
+          )}
           <p className="detail__authors">
             {authors.length > 0
               ? authors.map((author, index) => (

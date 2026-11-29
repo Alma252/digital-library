@@ -14,3 +14,9 @@ export const listCategories = () => (USE_MOCK ? mock.listCategories() : data(cli
 
 export const listAuthors = (params) =>
   USE_MOCK ? mock.listAuthors(params) : data(client.get('/authors/', { params }))
+
+export const createResource = (payload) =>
+  USE_MOCK ? mock.createResource(payload) : data(client.post('/resources/', payload))
+
+export const updateResource = (id, payload) =>
+  USE_MOCK ? mock.updateResource(id, payload) : data(client.patch(`/resources/${id}/`, payload))
