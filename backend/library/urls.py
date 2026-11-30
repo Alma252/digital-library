@@ -1,7 +1,13 @@
 from django.urls import path
-from .views import upload_resource_file
+from rest_framework.routers import SimpleRouter
 
-urlpatterns = [
+from .views import ResourceViewSet, upload_resource_file
+
+
+router = SimpleRouter()
+router.register("resources", ResourceViewSet, basename="resource")
+
+urlpatterns = router.urls + [
     path(
         "resources/<uuid:resource_id>/files/",
         upload_resource_file,
