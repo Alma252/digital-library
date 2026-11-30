@@ -24,4 +24,13 @@ def custom_exception_handler(exc, context):
         response.data = {"code": "forbidden", "message": "شما مجوز این عملیات را ندارید."}
     elif isinstance(exc, exceptions.NotFound):
         response.data = {"code": "not_found", "message": "یافت نشد."}
+    elif (
+        isinstance(exc, exceptions.APIException)
+        and getattr(exc, "default_code", None)
+        in {"file_too_large", "unsupported_file_type", "duplicate_file"}
+    ):
+        response.data = {
+            "code": exc.default_code,
+            "message": str(exc.detail),
+        }
     return response
