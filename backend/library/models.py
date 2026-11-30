@@ -190,6 +190,16 @@ class AccessGrant(models.Model):
                            | Q(resource__isnull=True, category__isnull=False)),
                 name="grant_exactly_one_target",
             ),
+
+            # اگر هر دو تاریخ وارد شده‌اند، پایان باید بعد از شروع باشد
+            models.CheckConstraint(
+                condition=(
+                        Q(valid_from__isnull=True)
+                        | Q(valid_until__isnull=True)
+                        | Q(valid_until__gt=models.F("valid_from"))
+                ),
+                name="grant_valid_until_after_valid_from",
+            ),
         ]
 
 

@@ -9,7 +9,7 @@ from datetime import timedelta
 
 from users.models import User
 from .models import AccessGrant, Plan, Resource, Subscription, ActivityLog
-
+from django.contrib.auth.models import Group
 
 class ResourceSearchTests(APITestCase):
     def test_guest_can_search_by_title_and_author(self):
@@ -509,10 +509,49 @@ class ExtraModelTests(TestCase):
             Subscription.objects.create(
                 user=self.user, plan=self.plan, start_date=now, end_date=now - timedelta(days=1))
 
-    def test_grant_requires_exactly_one_grantee_and_target(self):
+    def test_grant_without_resource_or_category_is_rejected(self):
+        # گیرنده معتبر است، ولی هدف ندارد
         with self.assertRaises(IntegrityError), transaction.atomic():
-            AccessGrant.objects.create(resource=self.resource, operation="read")  # بدون مقصد
-        AccessGrant.objects.create(user=self.user, resource=self.resource, operation="read")
+            AccessGrant.objects.create(user=self.user, operation="read")
+
+    def test_grant_with_both_resource_and_category_is_rejected(self):
+        category = Category.objects.create(name="تاریخ")
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            AccessGrant.objects.create(
+                user=self.user, resource=self.resource, category=category, operation="read")
+
+    def test_grant_without_user_or_group_is_rejected(self):
+        # هدف معتبر است، ولی گیرنده ندارد
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            AccessGrant.objects.create(resource=self.resource, operation="read")
+
+    def test_grant_with_both_user_and_group_is_rejected(self):
+        group = Group.objects.create(name="پژوهشگران")
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            AccessGrant.objects.create(
+                user=self.user, group=group, resource=self.resource, operation="read")
+
+    def test_grant_valid_until_must_be_after_valid_from(self):
+        now = timezone.now()
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            AccessGrant.objects.create(
+                user=self.user, resource=self.resource, operation="read",
+                valid_from=now, valid_until=now - timedelta(days=1))
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            AccessGrant.objects.create(
+                user=self.user, resource=self.resource, operation="read",
+                valid_from=now, valid_until=now)          # برابر هم رد می‌شود
+
+    def test_grant_with_one_date_or_valid_range_is_accepted(self):
+        now = timezone.now()
+        AccessGrant.objects.create(
+            user=self.user, resource=self.resource, operation="read", valid_from=now)
+        AccessGrant.objects.create(
+            user=self.user, resource=self.resource, operation="read",
+            valid_until=now + timedelta(days=1))
+        AccessGrant.objects.create(
+            user=self.user, resource=self.resource, operation="read",
+            valid_from=now, valid_until=now + timedelta(days=1))
 
     def test_plan_duration_must_be_positive(self):
         with self.assertRaises(IntegrityError), transaction.atomic():
