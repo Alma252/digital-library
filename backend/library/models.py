@@ -1,7 +1,7 @@
 import uuid
 from django.conf import settings
 from django.db import models
-
+from django.db.models import Q
 
 class Author(models.Model):
     name = models.CharField(max_length=255, unique=True)
@@ -95,3 +95,130 @@ class FileVersion(models.Model):
 
     def __str__(self):
         return f"{self.original_name} ({self.sha256[:8]})"
+
+
+class Plan(models.Model):
+    name = models.CharField(max_length=255, unique=True)
+    duration_days = models.PositiveIntegerField()  # مدت باید مثبت باشد
+    description = models.TextField(blank=True)
+    is_active = models.BooleanField(default=True)
+    covered_categories = models.ManyToManyField(Category, blank=True, related_name="plans")
+    covered_resources = models.ManyToManyField(Resource, blank=True, related_name="plans")
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(duration_days__gt=0), name="plan_duration_positive"
+            )
+        ]
+
+    def __str__(self):
+        return self.name
+
+
+class Subscription(models.Model):
+    class Status(models.TextChoices):
+        ACTIVE = "active", "فعال"
+        EXPIRED = "expired", "منقضی"
+        CANCELLED = "cancelled", "لغو شده"
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="subscriptions"
+    )
+    plan = models.ForeignKey(Plan, on_delete=models.PROTECT, related_name="subscriptions")
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.ACTIVE)
+    start_date = models.DateTimeField()
+    end_date = models.DateTimeField()
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(end_date__gt=models.F("start_date")), name="subscription_end_after_start"
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.user_id} - {self.plan_id} ({self.status})"
+
+
+class AccessGrant(models.Model):
+    """مجوز اختصاصی: کاربر یا گروه مقصد، منبع یا دسته، نوع عملیات، بازه اعتبار."""
+
+    class Operation(models.TextChoices):
+        VIEW_INFO = "view_info", "مشاهده اطلاعات"
+        PREVIEW = "preview", "پیش‌نمایش"
+        READ = "read", "مطالعه آنلاین"
+        DOWNLOAD = "download", "دانلود"
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True,
+        on_delete=models.CASCADE, related_name="access_grants",
+    )
+    group = models.ForeignKey(
+        "auth.Group", null=True, blank=True, on_delete=models.CASCADE, related_name="access_grants"
+    )
+    resource = models.ForeignKey(
+        Resource, null=True, blank=True, on_delete=models.CASCADE, related_name="access_grants"
+    )
+    category = models.ForeignKey(
+        Category, null=True, blank=True, on_delete=models.CASCADE, related_name="access_grants"
+    )
+    operation = models.CharField(max_length=20, choices=Operation.choices)
+    valid_from = models.DateTimeField(null=True, blank=True)
+    valid_until = models.DateTimeField(null=True, blank=True)
+    revoked_at = models.DateTimeField(null=True, blank=True)  # لغو، بدون حذف سابقه
+    granted_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            # دقیقاً یکی از کاربر یا گروه
+            models.CheckConstraint(
+                condition=(Q(user__isnull=False, group__isnull=True)
+                           | Q(user__isnull=True, group__isnull=False)),
+                name="grant_exactly_one_grantee",
+            ),
+            # دقیقاً یکی از منبع یا دسته
+            models.CheckConstraint(
+                condition=(Q(resource__isnull=False, category__isnull=True)
+                           | Q(resource__isnull=True, category__isnull=False)),
+                name="grant_exactly_one_target",
+            ),
+
+            # اگر هر دو تاریخ وارد شده‌اند، پایان باید بعد از شروع باشد
+            models.CheckConstraint(
+                condition=(
+                        Q(valid_from__isnull=True)
+                        | Q(valid_until__isnull=True)
+                        | Q(valid_until__gt=models.F("valid_from"))
+                ),
+                name="grant_valid_until_after_valid_from",
+            ),
+        ]
+
+
+class ActivityLog(models.Model):
+    """سابقه عملیات حساس. رمز، توکن و متن فایل محرمانه هرگز اینجا ذخیره نمی‌شود."""
+
+    class Result(models.TextChoices):
+        SUCCESS = "success", "موفق"
+        FAILURE = "failure", "ناموفق"
+
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="activity_logs"
+    )
+    action = models.CharField(max_length=100)       # مثلاً resource.publish
+    target_type = models.CharField(max_length=50, blank=True)
+    target_id = models.CharField(max_length=64, blank=True)
+    result = models.CharField(max_length=10, choices=Result.choices)
+    note = models.CharField(max_length=500, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)  # زمان سرور
+
+    class Meta:
+        ordering = ["-created_at"]
