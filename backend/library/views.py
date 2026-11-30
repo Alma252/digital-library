@@ -41,8 +41,7 @@ class ResourcePagination(PageNumberPagination):
         )
 
 
-class ResourceViewSet(mixins.ListModelMixin,mixins.RetrieveModelMixin,viewsets.GenericViewSet,
-):
+class ResourceViewSet(mixins.ListModelMixin,mixins.RetrieveModelMixin,viewsets.GenericViewSet,):
     serializer_class = ResourceListSerializer
     pagination_class = ResourcePagination
     filter_backends = [filters.SearchFilter]
@@ -57,9 +56,9 @@ class ResourceViewSet(mixins.ListModelMixin,mixins.RetrieveModelMixin,viewsets.G
         if role not in access.ADMIN_ROLES:
             queryset = queryset.filter(status=Resource.Status.PUBLISHED)
 
-        policies = access.visible_policies(user)
-        if policies is not None:
-            queryset = queryset.filter(access_policy__in=policies)
+        ctx = access.get_access_context(self.request)
+        queryset = queryset.filter(access.visibility_q(ctx)).distinct()
+        queryset = queryset.prefetch_related("categories", "authors")
 
         queryset = queryset.order_by("-created_at", "id")
 

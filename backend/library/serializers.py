@@ -46,10 +46,8 @@ class ResourceListSerializer(serializers.ModelSerializer):
             .first()
         )
     def get_access_status(self, resource):
-        user = self.context["request"].user
-        permissions = access.get_permissions(user, resource)
-        return access.get_access_status(permissions)
-
+        ctx = access.get_access_context(self.context["request"])
+        return access.get_access_status(access.get_permissions(ctx, resource))
 
 class ResourceDetailSerializer(ResourceListSerializer):
     permissions = serializers.SerializerMethodField()
@@ -66,8 +64,8 @@ class ResourceDetailSerializer(ResourceListSerializer):
             "updated_at",
         ]
     def get_permissions(self, resource):
-        user = self.context["request"].user
-        return access.get_permissions(user, resource)
+        ctx = access.get_access_context(self.context["request"])
+        return access.get_permissions(ctx, resource)
 
     def get_files(self, resource):
         versions = (
