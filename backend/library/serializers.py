@@ -13,7 +13,10 @@ class CategorySerializer(serializers.ModelSerializer):
         model = Category
         fields = ["id", "name"]
 
-
+class CategoryLookupSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Category
+        fields = ["id", "name", "parent"]
 
 class ResourceListSerializer(serializers.ModelSerializer):
     authors = AuthorSerializer(many=True, read_only=True)
