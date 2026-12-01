@@ -1,12 +1,20 @@
-from rest_framework import filters, mixins, viewsets
-from rest_framework.pagination import PageNumberPagination
-from rest_framework.exceptions import ValidationError
-from . import access
 from urllib.parse import urlsplit
 
+from django.db import transaction
+from rest_framework import filters, mixins, status, viewsets
+from rest_framework.exceptions import ValidationError
+from rest_framework.pagination import PageNumberPagination
+from rest_framework.permissions import BasePermission, IsAuthenticated
 from rest_framework.response import Response
+
+from . import access
 from .models import Resource
-from .serializers import ResourceListSerializer ,  ResourceDetailSerializer
+from .serializers import (
+    ResourceDetailSerializer,
+    ResourceListSerializer,
+    ResourceWriteSerializer,
+)
+
 
 
 def _relative_url(url):
@@ -40,7 +48,9 @@ class ResourcePagination(PageNumberPagination):
             }
         )
 
-
+class CanWriteResource(BasePermission):
+    def has_permission(self, request, view):
+        return access.role_of(request.user) in access.ADMIN_ROLES
 class ResourceViewSet(mixins.ListModelMixin,mixins.RetrieveModelMixin,viewsets.GenericViewSet,
 ):
     serializer_class = ResourceListSerializer
@@ -86,8 +96,40 @@ class ResourceViewSet(mixins.ListModelMixin,mixins.RetrieveModelMixin,viewsets.G
         return queryset
 
 
+    def get_permissions(self):
+        if self.action in {"create", "partial_update"}:
+            return [IsAuthenticated(), CanWriteResource()]
+        return super().get_permissions()
+
     def get_serializer_class(self):
+        if self.action in {"create", "partial_update"}:
+            return ResourceWriteSerializer
         if self.action == "retrieve":
             return ResourceDetailSerializer
         return ResourceListSerializer
+
+    @transaction.atomic
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        resource = serializer.save()
+
+        response_serializer = ResourceDetailSerializer(
+            resource, context=self.get_serializer_context()
+        )
+        return Response(response_serializer.data, status=status.HTTP_201_CREATED)
+
+    @transaction.atomic
+    def partial_update(self, request, *args, **kwargs):
+        resource = self.get_object()
+        serializer = self.get_serializer(
+            resource, data=request.data, partial=True
+        )
+        serializer.is_valid(raise_exception=True)
+        resource = serializer.save()
+
+        response_serializer = ResourceDetailSerializer(
+            resource, context=self.get_serializer_context()
+        )
+        return Response(response_serializer.data)
 
