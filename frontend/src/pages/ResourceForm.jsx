@@ -1,0 +1,173 @@
+import { useEffect, useMemo, useState } from 'react'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import { createResource, getResource, listAuthors, listCategories, updateResource } from '../api/resources.js'
+import { useAuth } from '../context/useAuth.js'
+import { parseApiError } from '../utils/errors.js'
+import '../components/forms.css'
+import '../components/resource-form.css'
+
+const EMPTY = {
+  title: '', publisher: '', author_ids: [], category_ids: [], language: 'fa',
+  publication_year: '', calendar: '', description: '', keywords: '', isbn: '',
+  access_policy: 'public',
+}
+
+const LANGUAGES = [{ value: 'fa', label: 'فارسی' }, { value: 'en', label: 'انگلیسی' }]
+const POLICIES = [
+  { value: 'public', label: 'عمومی' },
+  { value: 'registered', label: 'کاربران ثبت‌نام‌شده' },
+  { value: 'subscription', label: 'اشتراک' },
+  { value: 'restricted', label: 'اختصاصی' },
+  { value: 'confidential', label: 'محرمانه' },
+]
+
+export default function ResourceForm() {
+  const { id } = useParams()
+  const navigate = useNavigate()
+  const { user } = useAuth()
+  const editing = Boolean(id)
+  const allowed = user?.role === 'admin' || user?.role === 'librarian'
+  const [values, setValues] = useState(EMPTY)
+  const [authors, setAuthors] = useState([])
+  const [categories, setCategories] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [errors, setErrors] = useState({})
+  const [formError, setFormError] = useState('')
+
+  useEffect(() => {
+    let active = true
+    Promise.all([listAuthors(), listCategories(), editing ? getResource(id) : Promise.resolve(null)])
+      .then(([authorRows, categoryRows, resource]) => {
+        if (!active) return
+        setAuthors(authorRows)
+        setCategories(categoryRows)
+        if (resource) {
+          setValues({
+            title: resource.title || '', publisher: resource.publisher || '',
+            author_ids: (resource.authors || []).map((item) => item.id),
+            category_ids: (resource.categories || []).map((item) => item.id),
+            language: resource.language || 'fa', publication_year: resource.publication_year ?? '',
+            calendar: resource.calendar || '', description: resource.description || '',
+            keywords: resource.keywords || '', isbn: resource.isbn || '',
+            access_policy: resource.access_policy || 'public',
+          })
+        }
+      })
+      .catch((error) => {
+        if (active) setFormError(parseApiError(error).message || 'دریافت اطلاعات فرم ناموفق بود.')
+      })
+      .finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
+  }, [editing, id])
+
+  const selectedAuthors = useMemo(() => new Set(values.author_ids), [values.author_ids])
+  const selectedCategories = useMemo(() => new Set(values.category_ids), [values.category_ids])
+
+  function update(name, value) {
+    setValues((current) => ({ ...current, [name]: value }))
+    setErrors((current) => ({ ...current, [name]: undefined }))
+  }
+
+  function toggle(name, currentSet, value) {
+    const next = new Set(currentSet)
+    if (next.has(value)) next.delete(value)
+    else next.add(value)
+    update(name, [...next])
+  }
+
+  async function submit(event) {
+    event.preventDefault()
+    setFormError('')
+    const nextErrors = {}
+    if (!values.title.trim()) nextErrors.title = ['عنوان الزامی است.']
+    if (values.publication_year && (!/^\d{1,4}$/.test(String(values.publication_year)) || Number(values.publication_year) < 1)) {
+      nextErrors.publication_year = ['سال انتشار باید عددی معتبر باشد.']
+    }
+    if (Boolean(values.publication_year) !== Boolean(values.calendar)) {
+      nextErrors.calendar = ['سال انتشار و نوع تقویم باید با هم وارد شوند.']
+    }
+    if (Object.keys(nextErrors).length) { setErrors(nextErrors); return }
+
+    const payload = {
+      ...values,
+      title: values.title.trim(),
+      publication_year: values.publication_year ? Number(values.publication_year) : null,
+    }
+    setSaving(true)
+    try {
+      const saved = editing ? await updateResource(id, payload) : await createResource(payload)
+      navigate(`/resources/${saved.id}`, { replace: true })
+    } catch (error) {
+      const parsed = parseApiError(error)
+      setErrors(parsed.fieldErrors || {})
+      setFormError(parsed.message || 'ذخیره اطلاعات انجام نشد. ورودی‌ها را بررسی کنید.')
+    } finally { setSaving(false) }
+  }
+
+  if (!allowed) return <section><h1>دسترسی غیرمجاز</h1><p>ثبت و ویرایش منابع فقط برای کتابدار و مدیر فعال است.</p><Link to="/">بازگشت به فهرست</Link></section>
+  if (loading) return <p role="status" className="page-status">در حال دریافت اطلاعات فرم…</p>
+
+  return (
+    <section className="resource-form-page">
+      <Link to={editing ? `/resources/${id}` : '/'}>بازگشت</Link>
+      <h1>{editing ? 'ویرایش منبع' : 'ثبت منبع جدید'}</h1>
+      <p className="auth__note">اطلاعات توصیفی منبع را وارد کنید. بارگذاری فایل در مرحله جداگانه انجام می‌شود.</p>
+      {formError && <p className="form-alert" role="alert">{formError}</p>}
+      <form className="auth resource-form" onSubmit={submit} noValidate>
+        <div className="field">
+          <label className="field__label" htmlFor="resource-title">عنوان *</label>
+          <input id="resource-title" className="field__input" value={values.title} onChange={(e) => update('title', e.target.value)} aria-invalid={Boolean(errors.title)} />
+          {errors.title && <p className="field__error">{errors.title}</p>}
+        </div>
+        <div className="field">
+          <label className="field__label" htmlFor="resource-publisher">ناشر</label>
+          <input id="resource-publisher" className="field__input" value={values.publisher} onChange={(e) => update('publisher', e.target.value)} />
+        </div>
+        <fieldset className="field resource-form__choices">
+          <legend className="field__label">نویسندگان</legend>
+          {authors.map((author) => <label key={author.id}><input type="checkbox" checked={selectedAuthors.has(author.id)} onChange={() => toggle('author_ids', selectedAuthors, author.id)} /> {author.name}</label>)}
+          {authors.length === 0 && <span>نویسنده‌ای ثبت نشده است.</span>}
+        </fieldset>
+        <fieldset className="field resource-form__choices">
+          <legend className="field__label">دسته‌بندی‌ها</legend>
+          {categories.map((category) => <label key={category.id}><input type="checkbox" checked={selectedCategories.has(category.id)} onChange={() => toggle('category_ids', selectedCategories, category.id)} /> {category.name}</label>)}
+          {categories.length === 0 && <span>دسته‌بندی‌ای ثبت نشده است.</span>}
+        </fieldset>
+        <div className="field">
+          <label className="field__label" htmlFor="resource-language">زبان</label>
+          <select id="resource-language" className="field__input" value={values.language} onChange={(e) => update('language', e.target.value)}>{LANGUAGES.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select>
+        </div>
+        <div className="resource-form__row">
+          <div className="field">
+            <label className="field__label" htmlFor="resource-year">سال انتشار</label>
+            <input id="resource-year" inputMode="numeric" className="field__input" value={values.publication_year} onChange={(e) => update('publication_year', e.target.value)} />
+            {errors.publication_year && <p className="field__error">{errors.publication_year}</p>}
+          </div>
+          <div className="field">
+            <label className="field__label" htmlFor="resource-calendar">تقویم</label>
+            <select id="resource-calendar" className="field__input" value={values.calendar} onChange={(e) => update('calendar', e.target.value)}><option value="">انتخاب کنید</option><option value="shamsi">شمسی</option><option value="gregorian">میلادی</option></select>
+            {errors.calendar && <p className="field__error">{errors.calendar}</p>}
+          </div>
+        </div>
+        <div className="field">
+          <label className="field__label" htmlFor="resource-description">توضیحات و خلاصه</label>
+          <textarea id="resource-description" className="field__input" rows="4" value={values.description} onChange={(e) => update('description', e.target.value)} />
+        </div>
+        <div className="field">
+          <label className="field__label" htmlFor="resource-keywords">کلیدواژه‌ها</label>
+          <input id="resource-keywords" className="field__input" value={values.keywords} onChange={(e) => update('keywords', e.target.value)} />
+        </div>
+        <div className="field">
+          <label className="field__label" htmlFor="resource-isbn">شابک (ISBN)</label>
+          <input id="resource-isbn" className="field__input" dir="ltr" value={values.isbn} onChange={(e) => update('isbn', e.target.value)} />
+        </div>
+        <div className="field">
+          <label className="field__label" htmlFor="resource-policy">سیاست دسترسی</label>
+          <select id="resource-policy" className="field__input" value={values.access_policy} onChange={(e) => update('access_policy', e.target.value)}>{POLICIES.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select>
+        </div>
+        <button type="submit" className="btn-submit" disabled={saving}>{saving ? 'در حال ذخیره…' : editing ? 'ذخیره تغییرات' : 'ثبت منبع'}</button>
+      </form>
+    </section>
+  )
+}

@@ -149,6 +149,48 @@ export async function listAuthors(params = {}) {
   return authors.filter((a) => !query || normalizeFa(a.name).includes(query))
 }
 
+
+export async function createResource(payload = {}) {
+  await delay()
+  const user = currentUser()
+  if (!isStaff(user)) throw apiError(403, { code: 'forbidden', message: 'اجازه ثبت منبع ندارید.' })
+  if (!String(payload.title || '').trim()) {
+    throw apiError(400, { code: 'validation_error', message: 'ورودی نامعتبر است.', errors: { title: ['عنوان الزامی است.'] } })
+  }
+  const resource = {
+    id: `00000000-0000-4000-8000-${String(Date.now()).slice(-12).padStart(12, '0')}`,
+    title: payload.title.trim(),
+    authors: (payload.author_ids || []).map((id) => authors.find((item) => item.id === id)).filter(Boolean),
+    publisher: payload.publisher || '',
+    publication_year: payload.publication_year || null,
+    calendar: payload.calendar || '',
+    language: payload.language || 'fa',
+    categories: (payload.category_ids || []).map((id) => categories.find((item) => item.id === id)).filter(Boolean),
+    keywords: payload.keywords || '', description: payload.description || '', isbn: payload.isbn || '',
+    status: 'draft', access_policy: payload.access_policy || 'public', files: [], file_type: null,
+    created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+  }
+  resources.unshift(resource)
+  return { id: resource.id }
+}
+
+export async function updateResource(id, payload = {}) {
+  await delay()
+  const user = currentUser()
+  if (!isStaff(user)) throw apiError(403, { code: 'forbidden', message: 'اجازه ویرایش منبع ندارید.' })
+  const resource = resources.find((item) => item.id === id)
+  if (!resource) throw apiError(404, { code: 'not_found', message: 'منبع پیدا نشد.' })
+  if (payload.title !== undefined) resource.title = payload.title.trim()
+  if (payload.publisher !== undefined) resource.publisher = payload.publisher
+  if (payload.author_ids !== undefined) resource.authors = payload.author_ids.map((authorId) => authors.find((item) => item.id === authorId)).filter(Boolean)
+  if (payload.category_ids !== undefined) resource.categories = payload.category_ids.map((categoryId) => categories.find((item) => item.id === categoryId)).filter(Boolean)
+  for (const key of ['publication_year', 'calendar', 'language', 'description', 'keywords', 'isbn', 'access_policy']) {
+    if (payload[key] !== undefined) resource[key] = payload[key]
+  }
+  resource.updated_at = new Date().toISOString()
+  return { id: resource.id }
+}
+
 // ───────── احراز هویت ─────────
 
 // برای تست خطای 429: بعد از ۵ ورود اشتباه پشت‌سرهم با یک نام کاربری
