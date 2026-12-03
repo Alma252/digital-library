@@ -17,6 +17,7 @@ export default function Layout() {
           {user ? (
             <>
               <span className="header__user">{user.username}</span>
+              <Link to="/change-password">تغییر رمز</Link>
               {canManage(user) && <Link to="/resources/new">ثبت منبع</Link>}
               <button type="button" className="header__logout" onClick={logout}>
                 خروج
