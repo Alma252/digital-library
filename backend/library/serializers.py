@@ -118,10 +118,19 @@ class ResourceWriteSerializer(serializers.ModelSerializer):
             "description",
             "keywords",
             "isbn",
-            "cover_image",
             "access_policy",
         ]
 
+    def validate_publication_year(self, value):
+        if value is not None and not 1 <= value <= 2200:
+            raise serializers.ValidationError("سال انتشار نامعتبر است.")
+        return value
 
-
-    
+    def validate(self, attrs):
+        year = attrs.get("publication_year", getattr(self.instance, "publication_year", None))
+        calendar = attrs.get("calendar", getattr(self.instance, "calendar", ""))
+        if year is not None and not calendar:
+            raise serializers.ValidationError(
+                {"calendar": ["با وارد کردن سال انتشار، نوع تقویم الزامی است."]}
+            )
+        return attrs
