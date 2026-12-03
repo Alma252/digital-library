@@ -11,13 +11,17 @@ from rest_framework.exceptions import APIException
 
 class FileTooLarge(APIException):
     status_code = 413
-    default_detail = "File exceeds the maximum allowed size."
+    default_detail = "حجم فایل از حد مجاز بیشتر است."
     default_code = "file_too_large"
+
+    def __init__(self):
+        super().__init__()
+        self.extra = {"max_size_bytes": settings.MAX_RESOURCE_FILE_SIZE}
 
 
 class UnsupportedFileType(APIException):
     status_code = 415
-    default_detail = "Only valid PDF and EPUB files are supported."
+    default_detail = "فقط فایل PDF و EPUB پذیرفته می‌شود."
     default_code = "unsupported_file_type"
 
 
