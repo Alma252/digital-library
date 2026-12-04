@@ -38,8 +38,8 @@ export default function ResourceFilters({ values, categories, hasFilters, onChan
   return (
     <div className="toolbar">
       <form className="toolbar__search field" role="search" onSubmit={handleSubmit}>
-        <label className="field__label" htmlFor="filter-search">
-          جست‌وجو در عنوان، نویسنده و کلیدواژه
+                <label className="field__label" htmlFor="filter-search">
+          جست‌وجو بر اساس عنوان یا نام نویسنده
         </label>
         <input
           id="filter-search"

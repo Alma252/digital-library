@@ -91,7 +91,7 @@ export async function listResources(params = {}) {
     if (params.language && r.language !== params.language) return false
     if (params.file_type && r.file_type !== params.file_type) return false
     if (query) {
-      const haystack = normalizeFa([r.title, r.keywords, ...r.authors.map((a) => a.name)].join(' '))
+    const haystack = normalizeFa([r.title, ...r.authors.map((a) => a.name)].join(' '))
       if (!haystack.includes(query)) return false
     }
     return true
