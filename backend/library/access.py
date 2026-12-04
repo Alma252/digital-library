@@ -81,9 +81,12 @@ class AccessContext:
 
     def can_see(self, resource):
         """آیا اطلاعات منبع برای این کاربر قابل مشاهده است؟"""
+        # منبع حذف‌شده برای هیچ‌کس، حتی مدیر، از مسیر عادی دیده نمی‌شود
+        if resource.is_deleted:
+            return False
         if self.is_staff:
             return True
-        if resource.is_deleted or resource.status != Resource.Status.PUBLISHED:
+        if resource.status != Resource.Status.PUBLISHED:
             return False
         policy = resource.access_policy
         if policy == P.PUBLIC:
@@ -92,7 +95,7 @@ class AccessContext:
             return self.role is not None
         if policy in GRANT_ONLY_POLICIES:
             return self.role is not None and self._has_grant(resource.id, _category_ids(resource))
-        return False  # سیاست خالی یا ناشناخته: پنهان
+        return False
 
     def allows(self, resource, operation):
         """operation یکی از Op.READ یا Op.DOWNLOAD است. preview در اسپرینت ۱ همیشه ممنوع است."""

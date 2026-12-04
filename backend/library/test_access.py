@@ -191,3 +191,40 @@ class GrantAccessTests(AccessTestBase):
         self.assertFalse(perms["preview"])
         self.client.force_authenticate(librarian)
         self.assertEqual(self.client.get("/api/resources/").data["count"], 1)
+
+
+class DeletedResourceTests(AccessTestBase):
+    def setUp(self):
+        super().setUp()
+        self.deleted = make_resource("حذف‌شده", policy=P.PUBLIC)
+        self.deleted.is_deleted = True
+        self.deleted.save()
+
+    def test_deleted_resource_is_not_visible_or_allowed_even_for_staff(self):
+        staff_users = [
+            User.objects.create_user("lib", "lib@example.com", "Str0ng-Pass-123", role="librarian"),
+            User.objects.create_user("adm", "adm@example.com", "Str0ng-Pass-123", role="admin"),
+            User.objects.create_superuser("root", "root@example.com", "Str0ng-Pass-123"),
+        ]
+        for staff in staff_users:
+            ctx = AccessContext(staff)
+            self.assertFalse(ctx.can_see(self.deleted), staff.username)
+            self.assertFalse(ctx.allows(self.deleted, AccessGrant.Operation.READ), staff.username)
+            self.assertFalse(ctx.allows(self.deleted, AccessGrant.Operation.DOWNLOAD), staff.username)
+
+    def test_staff_still_sees_drafts(self):
+        draft = Resource.objects.create(
+            title="پیش‌نویس", status=Resource.Status.DRAFT, access_policy=P.PUBLIC)
+        librarian = User.objects.create_user(
+            "lib", "lib@example.com", "Str0ng-Pass-123", role="librarian")
+        ctx = AccessContext(librarian)
+        self.assertTrue(ctx.can_see(draft))
+        self.assertTrue(ctx.allows(draft, AccessGrant.Operation.READ))
+
+    def test_deleted_resource_is_hidden_from_staff_list_and_detail(self):
+        librarian = User.objects.create_user(
+            "lib", "lib@example.com", "Str0ng-Pass-123", role="librarian")
+        self.client.force_authenticate(librarian)
+        self.assertEqual(self.client.get("/api/resources/").data["count"], 0)
+        self.assertEqual(
+            self.client.get(f"/api/resources/{self.deleted.id}/").status_code, 404)
