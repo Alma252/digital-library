@@ -8,6 +8,16 @@ from datetime import timedelta
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 load_dotenv(BASE_DIR / ".env")
+PRIVATE_FILE_STORAGE_ROOT = Path(
+    os.getenv("PRIVATE_FILE_STORAGE_ROOT", str(BASE_DIR / "private_files"))
+)
+if not PRIVATE_FILE_STORAGE_ROOT.is_absolute():
+    PRIVATE_FILE_STORAGE_ROOT = BASE_DIR / PRIVATE_FILE_STORAGE_ROOT
+PRIVATE_FILE_STORAGE_ROOT = PRIVATE_FILE_STORAGE_ROOT.resolve()
+
+MAX_RESOURCE_FILE_SIZE = int(
+    os.getenv("MAX_RESOURCE_FILE_SIZE", str(50 * 1024 * 1024))
+)
 SECRET_KEY = os.getenv("SECRET_KEY")
 
 if not SECRET_KEY:
@@ -18,8 +28,11 @@ if not SECRET_KEY:
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = os.getenv("DEBUG", "False").lower() == "true"
 
-ALLOWED_HOSTS = []
-
+ALLOWED_HOSTS = [
+    host.strip()
+    for host in os.getenv("ALLOWED_HOSTS", "127.0.0.1,localhost").split(",")
+    if host.strip()
+]
 
 # Application definition
 

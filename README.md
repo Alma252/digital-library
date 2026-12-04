@@ -28,6 +28,13 @@ python manage.py migrate
 python manage.py runserver
 ```
 
+## تست Backend
+دستور زیر را از پوشهٔ `backend` اجرا کنید. تست‌های آپلود به PostgreSQL نیاز دارند، چون سرویس آپلود برای هماهنگی درخواست‌های هم‌زمان از `pg_advisory_xact_lock` استفاده می‌کند.
+
+```bash
+python manage.py test library users
+```
+
 ## اجرای Frontend
 ```bash
 cd frontend
