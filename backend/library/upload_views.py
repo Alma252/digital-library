@@ -35,7 +35,7 @@ def upload_resource_file(request, resource_id):
 
     uploaded_file = request.FILES.get("file")
     if uploaded_file is None:
-        raise ValidationError({"file": "ارسال فایل الزامی است."})
+        raise ValidationError({"file": ["ارسال فایل الزامی است."]})
 
     stored = store_uploaded_file(uploaded_file)
     saved_path = Path(settings.PRIVATE_FILE_STORAGE_ROOT) / stored["stored_path"]

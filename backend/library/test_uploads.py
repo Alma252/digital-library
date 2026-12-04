@@ -158,7 +158,7 @@ class ResourceUploadTests(UploadStorageMixin, APITestCase):
         )
         self.assertEqual(response.status_code, 400)
         self.assertEqual(response.data["code"], "validation_error")
-        self.assertIn("file", response.data["errors"])
+        self.assertEqual(response.data["errors"]["file"], ["ارسال فایل الزامی است."])
 
     def test_replacement_retains_old_file_and_keeps_stable_file_id(self):
         first = upload(self.client, self.resource.pk)
