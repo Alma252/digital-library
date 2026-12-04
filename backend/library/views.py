@@ -1,12 +1,16 @@
-from rest_framework import filters, mixins, viewsets
+from django.db import transaction
+from rest_framework import filters, mixins, status, viewsets
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.exceptions import ValidationError
+from rest_framework.permissions import IsAuthenticated
 from . import access
 from urllib.parse import urlsplit
 
 from rest_framework.response import Response
+from users.permissions import IsLibrarianOrAdmin
+from .audit import log_action
 from .models import Resource
-from .serializers import ResourceListSerializer ,  ResourceDetailSerializer
+from .serializers import ResourceListSerializer, ResourceDetailSerializer, ResourceWriteSerializer
 
 
 def _relative_url(url):
@@ -85,8 +89,48 @@ class ResourceViewSet(mixins.ListModelMixin,mixins.RetrieveModelMixin,viewsets.G
         return queryset
 
 
+    def get_permissions(self):
+        if self.action in {"create", "partial_update"}:
+            return [IsAuthenticated(), IsLibrarianOrAdmin()]
+        return super().get_permissions()
+
     def get_serializer_class(self):
+        if self.action in {"create", "partial_update"}:
+            return ResourceWriteSerializer
         if self.action == "retrieve":
             return ResourceDetailSerializer
         return ResourceListSerializer
 
+    @transaction.atomic
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        resource = serializer.save(created_by=request.user)
+
+        response_serializer = ResourceDetailSerializer(
+            resource, context=self.get_serializer_context()
+        )
+        return Response(response_serializer.data, status=status.HTTP_201_CREATED)
+
+    @transaction.atomic
+    def partial_update(self, request, *args, **kwargs):
+        resource = self.get_object()
+        old_policy = resource.access_policy
+        serializer = self.get_serializer(
+            resource, data=request.data, partial=True
+        )
+        serializer.is_valid(raise_exception=True)
+        resource = serializer.save()
+        if resource.access_policy != old_policy:
+            log_action(
+                request.user,
+                "resource.update_policy",
+                "resource",
+                resource.id,
+                note=f"{old_policy or '-'} → {resource.access_policy or '-'}",
+            )
+
+        response_serializer = ResourceDetailSerializer(
+            resource, context=self.get_serializer_context()
+        )
+        return Response(response_serializer.data)
