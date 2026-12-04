@@ -1,10 +1,12 @@
-import { Route, Routes } from 'react-router-dom'
-import Layout from './components/Layout'
-import Login from './pages/Login'
-import Register from './pages/Register'
-import ResourceDetail from './pages/ResourceDetail'
-import ResourceList from './pages/ResourceList'
-import ResourceForm from './pages/ResourceForm'
+import { Route, Routes } from "react-router-dom";
+import Layout from "./components/Layout";
+import ProtectedRoute from "./components/ProtectedRoute.jsx";
+import Login from "./pages/Login";
+import Register from "./pages/Register";
+import ResourceDetail from "./pages/ResourceDetail";
+import ResourceList from "./pages/ResourceList";
+import ResourceForm from "./pages/ResourceForm";
+import ChangePassword from "./pages/ChangePassword.jsx";
 
 export default function App() {
   return (
@@ -16,7 +18,11 @@ export default function App() {
         <Route path="resources/:id" element={<ResourceDetail />} />
         <Route path="login" element={<Login />} />
         <Route path="register" element={<Register />} />
+
+        <Route element={<ProtectedRoute />}>
+          <Route path="change-password" element={<ChangePassword />} />
+        </Route>
       </Route>
     </Routes>
-  )
+  );
 }
