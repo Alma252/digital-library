@@ -20,8 +20,11 @@ class CategoryLookupTests(APITestCase):
     def test_categories_are_ordered_by_name(self):
         Category.objects.create(name="ب")
         Category.objects.create(name="الف")
-        names = [item["name"] for item in self.client.get("/api/categories/").data]
-        self.assertEqual(names, sorted(names))
+
+        response = self.client.get("/api/categories/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([item["name"] for item in response.data], ["الف", "ب"])
 
 
 class AuthorLookupTests(APITestCase):
