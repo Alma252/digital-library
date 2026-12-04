@@ -35,9 +35,7 @@ export default function ChangePassword() {
 
     if (!values.new_password) {
       nextErrors.new_password = 'رمز عبور جدید را وارد کنید.'
-    } else if (values.new_password.length < 8) {
-      nextErrors.new_password = 'رمز عبور باید حداقل ۸ نویسه باشد.'
-    }
+     }
 
     if (!values.confirm_password) {
       nextErrors.confirm_password = 'تکرار رمز عبور جدید را وارد کنید.'
