@@ -5,7 +5,8 @@ import { clearTokens, getAccessToken, getRefreshToken, setTokens } from './token
 // وقتی refresh هم شکست بخورد، این رویداد پخش می‌شود تا AuthContext کاربر را خارج کند.
 export const AUTH_LOGOUT_EVENT = 'auth:logout'
 
-const client = axios.create({ baseURL: API_URL })
+// آرایه‌ها به شکل تکرارشده می‌روند: category=1&category=2 (نه category[]=1)، طبق قرارداد
+const client = axios.create({ baseURL: API_URL, paramsSerializer: { indexes: null } })
 
 client.interceptors.request.use((config) => {
   const token = getAccessToken()

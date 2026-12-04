@@ -35,9 +35,13 @@ export default function ResourceCard({ resource }) {
       </ul>
 
       <ul className="resource-card__badges">
-        <li className="badge badge--format" dir="ltr">
-          {label(FILE_TYPE_LABELS, fileType)}
-        </li>
+        {fileType ? (
+          <li className="badge badge--format" dir="ltr">
+            {label(FILE_TYPE_LABELS, fileType)}
+          </li>
+        ) : (
+          <li className="badge badge--status">بدون فایل</li>
+        )}
         <li className={`badge badge--access-${access}`}>{label(ACCESS_LABELS, access)}</li>
         {status !== 'published' && <li className="badge badge--status">{label(STATUS_LABELS, status)}</li>}
       </ul>

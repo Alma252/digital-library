@@ -82,14 +82,16 @@ export async function listResources(params = {}) {
   const page = Math.max(1, Number(params.page) || 1)
   const pageSize = Math.min(50, Math.max(1, Number(params.page_size) || 10))
   const query = normalizeFa(params.search || '')
+  // category می‌تواند تکرار شود؛ منبعی برمی‌گردد که حداقل یکی از این دسته‌ها را داشته باشد (رابطه «یا»)
+  const wantedCategories = [].concat(params.category ?? []).filter((id) => id !== '').map(String)
 
   const filtered = resources.filter((r) => {
     if (!isStaff(user) && r.status !== 'published') return false
-    if (params.category && !r.categories.some((c) => String(c.id) === String(params.category))) return false
+    if (wantedCategories.length > 0 && !r.categories.some((c) => wantedCategories.includes(String(c.id)))) return false
     if (params.language && r.language !== params.language) return false
     if (params.file_type && r.file_type !== params.file_type) return false
     if (query) {
-      const haystack = normalizeFa([r.title, r.keywords, ...r.authors.map((a) => a.name)].join(' '))
+    const haystack = normalizeFa([r.title, ...r.authors.map((a) => a.name)].join(' '))
       if (!haystack.includes(query)) return false
     }
     return true
@@ -104,7 +106,9 @@ export async function listResources(params = {}) {
   const link = (target) => {
     const qs = new URLSearchParams()
     for (const [key, value] of Object.entries({ ...params, page: target, page_size: pageSize })) {
-      if (value !== undefined && value !== '') qs.set(key, value)
+      for (const item of [].concat(value)) {
+        if (item !== undefined && item !== '') qs.append(key, item)
+      }
     }
     return `/api/resources/?${qs.toString()}`
   }
