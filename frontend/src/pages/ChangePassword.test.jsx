@@ -54,6 +54,7 @@ const submit = () => userEvent.click(screen.getByRole('button', { name: 'تغی�
 
 describe('صفحه تغییر رمز عبور', () => {
   beforeEach(() => {
+    authApi.me.mockResolvedValue(null)
     vi.clearAllMocks()
     clearTokens()
   })
