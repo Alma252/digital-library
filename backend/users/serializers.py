@@ -27,6 +27,8 @@ class ChangePasswordSerializer(serializers.Serializer):
 
 
 class MeSerializer(serializers.ModelSerializer):
+    role = serializers.CharField(source="effective_role", read_only=True)
+
     class Meta:
         model = User
         fields = ["id", "username", "email", "role"]
