@@ -110,11 +110,11 @@ class ResourceWriteTests(APITestCase):
         response = self.client.patch(self.detail_url, {"title": "After"}, format="json")
         self.assertEqual(response.status_code, 404)
 
-    def test_put_and_delete_are_not_allowed(self):
+    def test_put_is_not_allowed_and_librarian_cannot_delete(self):
         response = self.client.put(self.detail_url, {"title": "After"}, format="json")
         self.assertEqual(response.status_code, 405)
         response = self.client.delete(self.detail_url)
-        self.assertEqual(response.status_code, 405)
+        self.assertEqual(response.status_code, 403)
 
     def test_access_policy_change_records_actor_result_time_and_change(self):
         payload = {"access_policy": Resource.AccessPolicy.RESTRICTED}

@@ -1,5 +1,8 @@
 from django.db import transaction
+from django.utils import timezone
 from rest_framework import filters, mixins, status, viewsets
+from rest_framework.decorators import action
+from rest_framework.generics import get_object_or_404
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import IsAuthenticated
@@ -7,7 +10,7 @@ from . import access
 from urllib.parse import urlsplit
 
 from rest_framework.response import Response
-from users.permissions import IsLibrarianOrAdmin
+from users.permissions import IsAdmin, IsLibrarianOrAdmin
 from .audit import log_action
 from .models import Resource
 from .serializers import ResourceListSerializer, ResourceDetailSerializer, ResourceWriteSerializer
@@ -90,7 +93,9 @@ class ResourceViewSet(mixins.ListModelMixin,mixins.RetrieveModelMixin,viewsets.G
 
 
     def get_permissions(self):
-        if self.action in {"create", "partial_update"}:
+        if self.action == "destroy":
+            return [IsAuthenticated(), IsAdmin()]
+        if self.action in {"create", "partial_update", "publish", "archive"}:
             return [IsAuthenticated(), IsLibrarianOrAdmin()]
         return super().get_permissions()
 
@@ -114,7 +119,7 @@ class ResourceViewSet(mixins.ListModelMixin,mixins.RetrieveModelMixin,viewsets.G
 
     @transaction.atomic
     def partial_update(self, request, *args, **kwargs):
-        resource = self.get_object()
+        resource = self._get_locked_resource()
         old_policy = resource.access_policy
         serializer = self.get_serializer(
             resource, data=request.data, partial=True
@@ -134,3 +139,49 @@ class ResourceViewSet(mixins.ListModelMixin,mixins.RetrieveModelMixin,viewsets.G
             resource, context=self.get_serializer_context()
         )
         return Response(response_serializer.data)
+
+    def _get_locked_resource(self):
+        resource = get_object_or_404(
+            Resource.objects.select_for_update(),
+            pk=self.kwargs["pk"],
+            is_deleted=False,
+        )
+        self.check_object_permissions(self.request, resource)
+        return resource
+
+    @action(detail=True, methods=["post"])
+    @transaction.atomic
+    def publish(self, request, pk=None):
+        resource = self._get_locked_resource()
+        errors = {}
+        if not resource.title.strip():
+            errors["title"] = ["عنوان منبع الزامی است."]
+        if not resource.files.filter(versions__is_current=True).exists():
+            errors["file"] = ["برای انتشار، یک فایل جاری لازم است."]
+        if resource.access_policy not in Resource.AccessPolicy.values:
+            errors["access_policy"] = ["سیاست دسترسی معتبر الزامی است."]
+        if errors:
+            raise ValidationError(errors)
+        return self._change_status(resource, Resource.Status.PUBLISHED, "resource.publish")
+
+    @action(detail=True, methods=["post"])
+    @transaction.atomic
+    def archive(self, request, pk=None):
+        resource = self._get_locked_resource()
+        return self._change_status(resource, Resource.Status.ARCHIVED, "resource.archive")
+
+    def _change_status(self, resource, new_status, log_name):
+        resource.status = new_status
+        resource.save(update_fields=["status", "updated_at"])
+        log_action(self.request.user, log_name, "resource", resource.pk)
+        serializer = ResourceDetailSerializer(resource, context=self.get_serializer_context())
+        return Response(serializer.data)
+
+    @transaction.atomic
+    def destroy(self, request, *args, **kwargs):
+        resource = self._get_locked_resource()
+        resource.is_deleted = True
+        resource.deleted_at = timezone.now()
+        resource.save(update_fields=["is_deleted", "deleted_at", "updated_at"])
+        log_action(request.user, "resource.delete", "resource", resource.pk)
+        return Response(status=status.HTTP_204_NO_CONTENT)
