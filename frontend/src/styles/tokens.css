@@ -96,3 +96,10 @@
   --warning: #ffcc80;
   --warning-soft: #3a2c13;
 }
+[data-theme="light"] {
+  color-scheme: light;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+}

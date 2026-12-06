@@ -52,27 +52,3 @@ a {
     scroll-behavior: auto !important;
   }
 }
-
-/* موقت: تا مرحله هدر، همان قوانین قبلی با توکن */
-.header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 12px 24px;
-  background: var(--surface);
-  border-bottom: 1px solid var(--border);
-}
-.header nav {
-  display: flex;
-  gap: 16px;
-}
-.brand {
-  font-weight: 700;
-  text-decoration: none;
-  color: inherit;
-}
-.container {
-  max-width: var(--container);
-  margin: 0 auto;
-  padding: 24px 16px;
-}
