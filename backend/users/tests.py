@@ -1,6 +1,6 @@
 from rest_framework.test import APITestCase
 from .models import User
-
+from rest_framework_simplejwt.tokens import RefreshToken
 
 class AuthTests(APITestCase):
     def setUp(self):
@@ -33,3 +33,26 @@ class AuthTests(APITestCase):
             "password": "Str0ng-Pass-123"})
         self.assertEqual(r.status_code, 400)
         self.assertIn("username", r.data["errors"])
+
+    def test_superuser_role_is_admin_in_me(self):
+        root = User.objects.create_superuser("root", "root@example.com", "Str0ng-Pass-123")
+        self.client.credentials(
+            HTTP_AUTHORIZATION=f"Bearer {RefreshToken.for_user(root).access_token}")
+        r = self.client.get("/api/auth/me/")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.data["role"], "admin")
+
+    def test_superuser_role_is_admin_in_login(self):
+        from django.core.cache import cache
+        cache.clear()   # محدودیت ۵ ورود در دقیقه با تست‌های دیگر قاطی نشود
+        User.objects.create_superuser("root2", "root2@example.com", "Str0ng-Pass-123")
+        r = self.client.post(
+            "/api/auth/login/", {"username": "root2", "password": "Str0ng-Pass-123"})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.data["user"]["role"], "admin")
+
+    def test_regular_user_role_is_unchanged_in_me(self):
+        ali = User.objects.get(username="ali")
+        self.client.credentials(
+            HTTP_AUTHORIZATION=f"Bearer {RefreshToken.for_user(ali).access_token}")
+        self.assertEqual(self.client.get("/api/auth/me/").data["role"], "user")
