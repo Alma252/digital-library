@@ -1,16 +1,66 @@
-:root {
-  font-family: system-ui, "Vazirmatn", Tahoma, sans-serif;
-  line-height: 1.6;
+@import "@fontsource-variable/vazirmatn/index.css";
+@import "./styles/tokens.css";
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
 }
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
 body {
   margin: 0;
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  line-height: 1.75;
+  color: var(--text);
+  background: var(--bg);
+  -webkit-font-smoothing: antialiased;
 }
+
+h1, h2, h3 {
+  line-height: 1.4;
+  text-wrap: balance;
+}
+
+h1 { font-size: var(--text-2xl); margin: 0 0 var(--space-4); }
+h2 { font-size: var(--text-xl); }
+
+p { text-wrap: pretty; }
+
+a {
+  color: var(--primary);
+  text-underline-offset: 3px;
+}
+
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* موقت: تا مرحله هدر، همان قوانین قبلی با توکن */
 .header {
   display: flex;
   justify-content: space-between;
   align-items: center;
   padding: 12px 24px;
-  border-bottom: 1px solid #ddd;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
 }
 .header nav {
   display: flex;
@@ -22,7 +72,7 @@ body {
   color: inherit;
 }
 .container {
-  max-width: 960px;
+  max-width: var(--container);
   margin: 0 auto;
   padding: 24px 16px;
 }
