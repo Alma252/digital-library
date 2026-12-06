@@ -20,8 +20,12 @@ export default function ResourceActions({ permissions, accessStatus, isAuthentic
       <ul className="actions__list">
         {ACTIONS.map(({ key, label }) => (
           <li key={key}>
-            <button type="button" className="btn-submit btn-submit--inline" disabled={!permissions[key]} onClick={() => onAction(key)}>
-              {label}
+<button
+  type="button"
+  className={key === 'read' ? 'btn btn--primary' : 'btn btn--secondary'}
+  disabled={!permissions[key]}
+  onClick={() => onAction(key)}
+>              {label}
             </button>
             {!permissions[key] && <span className="actions__reason">مجاز نیست</span>}
           </li>

@@ -37,9 +37,6 @@
   list-style: none;
 }
 
-.actions .btn-submit:disabled {
-  cursor: not-allowed;
-}
 
 .actions__reason {
   display: block;
