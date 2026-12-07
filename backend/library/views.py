@@ -150,30 +150,52 @@ class ResourceViewSet(mixins.ListModelMixin,mixins.RetrieveModelMixin,viewsets.G
         return resource
 
     @action(detail=True, methods=["post"])
-    @transaction.atomic
     def publish(self, request, pk=None):
-        resource = self._get_locked_resource()
-        errors = {}
-        if not resource.title.strip():
-            errors["title"] = ["عنوان منبع الزامی است."]
-        if not resource.files.filter(versions__is_current=True).exists():
-            errors["file"] = ["برای انتشار، یک فایل جاری لازم است."]
-        if resource.access_policy not in Resource.AccessPolicy.values:
-            errors["access_policy"] = ["سیاست دسترسی معتبر الزامی است."]
-        if errors:
-            raise ValidationError(errors)
-        return self._change_status(resource, Resource.Status.PUBLISHED, "resource.publish")
+        try:
+            with transaction.atomic():
+                resource = self._get_locked_resource()
+                if resource.status == Resource.Status.PUBLISHED:
+                    return self._lifecycle_response(resource)
+
+                errors = {}
+                if not resource.title.strip():
+                    errors["title"] = ["عنوان منبع الزامی است."]
+                if not resource.files.filter(versions__is_current=True).exists():
+                    errors["file"] = ["برای انتشار، یک فایل جاری لازم است."]
+                if resource.access_policy not in Resource.AccessPolicy.values:
+                    errors["access_policy"] = ["سیاست دسترسی معتبر الزامی است."]
+                if errors:
+                    raise ValidationError(errors)
+                return self._change_status(resource, Resource.Status.PUBLISHED, "resource.publish")
+        except ValidationError as exc:
+            log_action(
+                request.user, "resource.publish", "resource", pk, success=False,
+                note="فیلدهای ناقص: " + "، ".join(exc.detail),
+            )
+            raise
 
     @action(detail=True, methods=["post"])
-    @transaction.atomic
     def archive(self, request, pk=None):
-        resource = self._get_locked_resource()
-        return self._change_status(resource, Resource.Status.ARCHIVED, "resource.archive")
+        message = "فقط منبع منتشرشده را می‌شود بایگانی کرد."
+        try:
+            with transaction.atomic():
+                resource = self._get_locked_resource()
+                if resource.status != Resource.Status.PUBLISHED:
+                    raise ValidationError({"non_field_errors": [message]})
+                return self._change_status(resource, Resource.Status.ARCHIVED, "resource.archive")
+        except ValidationError:
+            log_action(
+                request.user, "resource.archive", "resource", pk, success=False, note=message,
+            )
+            raise
 
     def _change_status(self, resource, new_status, log_name):
         resource.status = new_status
         resource.save(update_fields=["status", "updated_at"])
         log_action(self.request.user, log_name, "resource", resource.pk)
+        return self._lifecycle_response(resource)
+
+    def _lifecycle_response(self, resource):
         serializer = ResourceDetailSerializer(resource, context=self.get_serializer_context())
         return Response(serializer.data)
 
