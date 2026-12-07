@@ -41,6 +41,7 @@ export default function ResourceForm() {
   const [formError, setFormError] = useState('')
   const [file, setFile] = useState(null)
   const [fileError, setFileError] = useState(navUploadError)
+  const [fileInvalid, setFileInvalid] = useState(false)
   const [currentFiles, setCurrentFiles] = useState([])
 
   useEffect(() => {
@@ -52,6 +53,7 @@ export default function ResourceForm() {
         setCategories(categoryRows)
         setCurrentFiles(resource?.files || [])
         setFile(null)
+        setFileInvalid(false)
         setFileError(navUploadError)
         if (resource) {
           setValues({
@@ -90,19 +92,36 @@ export default function ResourceForm() {
   function handleFile(event) {
     const picked = event.target.files?.[0] || null
     setFileError(null)
+    setFileInvalid(false)
+
     if (picked && !ALLOWED_EXTENSIONS.some((ext) => picked.name.toLowerCase().endsWith(ext))) {
       event.target.value = ''
       setFile(null)
+      setFileInvalid(true)
       setFileError({ message: 'فقط فایل‌های PDF و EPUB پذیرفته می‌شوند.', existingId: null })
       return
     }
     setFile(picked)
   }
 
+  function handleFileCancel() {
+    if (!fileInvalid) return
+    setFile(null)
+    setFileInvalid(false)
+    setFileError(null)
+  }
+
   async function submit(event) {
     event.preventDefault()
     setFormError('')
+
+    if (fileInvalid) {
+      // خطای فایل می‌ماند و چیزی ارسال نمی‌شود
+      document.getElementById('resource-file')?.focus()
+      return
+    }
     setFileError(null)
+
     const nextErrors = {}
     if (!values.title.trim()) nextErrors.title = ['عنوان الزامی است.']
     if (values.publication_year && (!/^\d{1,4}$/.test(String(values.publication_year)) || Number(values.publication_year) < 1)) {
@@ -222,6 +241,7 @@ export default function ResourceForm() {
           error={fileError}
           disabled={saving}
           onChange={handleFile}
+          onCancel={handleFileCancel}
         />
         <button type="submit" className="btn-submit" disabled={saving}>{saving ? 'در حال ذخیره…' : editing ? 'ذخیره تغییرات' : 'ثبت منبع'}</button>
       </form>

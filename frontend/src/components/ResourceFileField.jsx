@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import { Link } from 'react-router-dom'
 import { formatFileSize } from '../utils/format.js'
 import { FILE_TYPE_LABELS, label } from '../utils/labels.js'
@@ -8,8 +9,17 @@ import { FILE_ACCEPT, MAX_UPLOAD_MB } from '../utils/uploadConfig.js'
 // فقط برای نمایش به کاربر؛ سرور مرجع نهایی است (413 با max_size_bytes)
 
 
-export default function ResourceFileField({ editing, files = [], error, disabled, onChange }) {
+export default function ResourceFileField({ editing, files = [], error, disabled, onChange, onCancel }) {
   const describedBy = error ? 'resource-file-error resource-file-hint' : 'resource-file-hint'
+  const inputRef = useRef(null)
+
+  useEffect(() => {
+    const input = inputRef.current
+    if (!input || !onCancel) return
+
+    input.addEventListener('cancel', onCancel)
+    return () => input.removeEventListener('cancel', onCancel)
+  }, [onCancel])
 
   return (
     <div className="field">
@@ -35,6 +45,7 @@ export default function ResourceFileField({ editing, files = [], error, disabled
 
       <input
         id="resource-file"
+        ref={inputRef}
         type="file"
                 accept={FILE_ACCEPT}
         className="field__input"
