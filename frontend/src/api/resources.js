@@ -20,3 +20,11 @@ export const createResource = (payload) =>
 
 export const updateResource = (id, payload) =>
   USE_MOCK ? mock.updateResource(id, payload) : data(client.patch(`/resources/${id}/`, payload))
+
+export const uploadResourceFile = (id, file) => {
+  if (USE_MOCK) return mock.uploadResourceFile(id, file)
+  const body = new FormData()
+  body.append('file', file)
+  // Content-Type را دستی نگذار؛ مرورگر multipart و boundary را خودش می‌سازد
+  return data(client.post(`/resources/${id}/files/`, body))
+}
