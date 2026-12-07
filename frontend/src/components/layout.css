@@ -1,24 +1,119 @@
+.skip-link {
+  position: absolute;
+  inset-block-start: -100%;
+  inset-inline-start: var(--space-4);
+  z-index: 50;
+  padding: var(--space-3) var(--space-4);
+  color: var(--on-primary);
+  background: var(--primary);
+  border-radius: 0 0 var(--radius) var(--radius);
+}
+
+.skip-link:focus {
+  inset-block-start: 0;
+}
+
+.header {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: var(--header-h);
+  padding: 0 var(--space-5);
+  background: var(--surface);
+  border-block-end: 1px solid var(--border);
+}
+
+.header nav {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.header nav a {
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.header nav a:hover {
+  background: var(--surface-2);
+}
+
+.brand {
+  font-weight: 700;
+  text-decoration: none;
+  color: inherit;
+}
+
 .header__user {
-  color: var(--text-muted, #6b6a75);
+  padding-inline-end: var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.header__logout,
+.header__theme {
+  padding: var(--space-2) var(--space-3);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+  background: none;
+  border: 0;
+  border-radius: var(--radius);
+  transition: background-color var(--dur-fast) var(--ease);
 }
 
 .header__logout {
-  padding: 6px 14px;
-  font: inherit;
-  color: var(--primary, #2f4a8a);
-  background: none;
-  border: 0;
-  border-radius: var(--radius, 10px);
-  cursor: pointer;
-  transition: background-color 150ms ease-out;
+  color: var(--primary);
 }
 
-.header__logout:hover {
-  background: var(--bg, #f7f6f2);
+.header__theme {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.header__logout:hover,
+.header__theme:hover {
+  background: var(--surface-2);
+}
+
+.container {
+  max-width: var(--container);
+  margin: 0 auto;
+  padding: var(--space-5) var(--space-4) var(--space-7);
+}
+
+main:focus {
+  outline: none;
+}
+
+@media (max-width: 560px) {
+  .header {
+    padding: 0 var(--space-3);
+  }
+  .header__user {
+    display: none;
+  }
+  .header nav {
+    gap: 0;
+  }
+  .header nav a,
+  .header__logout,
+  .header__theme {
+    padding: var(--space-2);
+    font-size: var(--text-sm);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .header__logout {
+  .header__logout,
+  .header__theme {
     transition: none;
   }
 }

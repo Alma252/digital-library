@@ -1,0 +1,105 @@
+:root {
+  color-scheme: light dark;
+
+  --bg: #f7f6f2;
+  --surface: #ffffff;
+  --surface-2: #f2f1ec;
+  --border: #e4e2da;
+  --border-strong: #c9c7bd;
+
+  --text: #1c1b1f;
+  --text-muted: #5f5e68;
+
+  --primary: #2f4a8a;
+  --primary-hover: #263c70;
+  --on-primary: #ffffff;
+  --primary-soft: #e8edf8;
+  --danger: #b3261e;
+  --danger-soft: #fdecea;
+  --success: #2e7d32;
+  --success-soft: #e8f5e9;
+  --warning: #b26a00;
+  --warning-soft: #fff6e5;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+
+  --radius-sm: 6px;
+  --radius: 10px;
+  --radius-lg: 16px;
+  --radius-pill: 999px;
+  --shadow-1: 0 1px 2px rgb(28 27 31 / 6%);
+  --shadow-2: 0 4px 16px rgb(28 27 31 / 10%);
+
+  --font-sans: "Vazirmatn Variable", system-ui, Tahoma, sans-serif;
+  --text-xs: 0.8125rem;
+  --text-sm: 0.875rem;
+  --text-base: 1rem;
+  --text-lg: 1.125rem;
+  --text-xl: 1.375rem;
+  --text-2xl: 1.75rem;
+
+  --container: 960px;
+  --header-h: 64px;
+  --tap: 44px;
+
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+  --dur-fast: 120ms;
+  --dur: 200ms;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #15141a;
+    --surface: #1e1d24;
+    --surface-2: #26252e;
+    --border: #35343d;
+    --border-strong: #4a4954;
+    --text: #e8e6ee;
+    --text-muted: #a9a7b4;
+    --primary: #9bb4ef;
+    --primary-hover: #b4c7f5;
+    --on-primary: #15141a;
+    --primary-soft: #232b40;
+    --danger: #f2b8b5;
+    --danger-soft: #3b1f1e;
+    --success: #a5d6a7;
+    --success-soft: #1d2e1f;
+    --warning: #ffcc80;
+    --warning-soft: #3a2c13;
+    --shadow-1: 0 1px 2px rgb(0 0 0 / 40%);
+    --shadow-2: 0 4px 16px rgb(0 0 0 / 50%);
+  }
+}
+
+[data-theme="dark"] {
+  --bg: #15141a;
+  --surface: #1e1d24;
+  --surface-2: #26252e;
+  --border: #35343d;
+  --border-strong: #4a4954;
+  --text: #e8e6ee;
+  --text-muted: #a9a7b4;
+  --primary: #9bb4ef;
+  --primary-hover: #b4c7f5;
+  --on-primary: #15141a;
+  --primary-soft: #232b40;
+  --danger: #f2b8b5;
+  --danger-soft: #3b1f1e;
+  --success: #a5d6a7;
+  --success-soft: #1d2e1f;
+  --warning: #ffcc80;
+  --warning-soft: #3a2c13;
+}
+[data-theme="light"] {
+  color-scheme: light;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+}
