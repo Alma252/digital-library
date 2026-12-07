@@ -194,6 +194,44 @@ export async function updateResource(id, payload = {}) {
   resource.updated_at = new Date().toISOString()
   return { id: resource.id }
 }
+export async function uploadResourceFile(id, file) {
+  await delay()
+  const user = currentUser()
+  if (!isStaff(user)) throw apiError(403, { code: 'forbidden', message: 'اجازه بارگذاری فایل ندارید.' })
+  const resource = resources.find((item) => item.id === id)
+  if (!resource) throw apiError(404, { code: 'not_found', message: 'منبع پیدا نشد.' })
+
+  const name = file?.name || ''
+  const lower = name.toLowerCase()
+  const type = lower.endsWith('.pdf') ? 'pdf' : lower.endsWith('.epub') ? 'epub' : null
+  if (!type) {
+    throw apiError(415, { code: 'unsupported_file_type', message: 'نوع فایل پشتیبانی نمی‌شود.' })
+  }
+  if (lower.includes('__big__')) {
+    throw apiError(413, { code: 'file_too_large', message: 'حجم فایل زیاد است.', max_size_bytes: 52428800 })
+  }
+  if (lower.includes('__duplicate__')) {
+    const other = resources.find((item) => item.id !== id)
+    throw apiError(409, {
+      code: 'duplicate_file',
+      message: 'این فایل قبلاً در سامانه ثبت شده است.',
+      existing_resource_id: other?.id,
+    })
+  }
+
+  // مثل بک‌اند: یک فایل جاری برای هر قالب (نسخه‌ی قبلی در mock نگه داشته نمی‌شود)
+  const uploaded = {
+    id: Date.now(),
+    original_name: name,
+    file_type: type,
+    size: file?.size ?? 0,
+    processing_status: 'ready',
+  }
+  resource.files = [...(resource.files || []).filter((item) => item.file_type !== type), uploaded]
+  resource.file_type = resource.file_type || type
+  resource.updated_at = new Date().toISOString()
+  return { id: uploaded.id, original_name: name, file_type: type, size: uploaded.size, processing_status: 'ready' }
+}
 
 // ───────── احراز هویت ─────────
 

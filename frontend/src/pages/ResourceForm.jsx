@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
-import { createResource, getResource, listAuthors, listCategories, updateResource } from '../api/resources.js'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
+import { createResource, getResource, listAuthors, listCategories, updateResource, uploadResourceFile } from '../api/resources.js'
+import ResourceFileField from '../components/ResourceFileField.jsx'
 import { useAuth } from '../context/useAuth.js'
 import { parseApiError } from '../utils/errors.js'
+import { ALLOWED_EXTENSIONS } from '../utils/uploadConfig.js'
+import { describeUploadError } from '../utils/uploadErrors.js'
 import '../components/forms.css'
 import '../components/resource-form.css'
 
@@ -24,6 +27,8 @@ const POLICIES = [
 export default function ResourceForm() {
   const { id } = useParams()
   const navigate = useNavigate()
+  const location = useLocation()
+  const navUploadError = location.state?.uploadError ?? null
   const { user } = useAuth()
   const editing = Boolean(id)
   const allowed = user?.role === 'admin' || user?.role === 'librarian'
@@ -34,6 +39,10 @@ export default function ResourceForm() {
   const [saving, setSaving] = useState(false)
   const [errors, setErrors] = useState({})
   const [formError, setFormError] = useState('')
+  const [file, setFile] = useState(null)
+  const [fileError, setFileError] = useState(navUploadError)
+  const [fileInvalid, setFileInvalid] = useState(false)
+  const [currentFiles, setCurrentFiles] = useState([])
 
   useEffect(() => {
     let active = true
@@ -42,6 +51,10 @@ export default function ResourceForm() {
         if (!active) return
         setAuthors(authorRows)
         setCategories(categoryRows)
+        setCurrentFiles(resource?.files || [])
+        setFile(null)
+        setFileInvalid(false)
+        setFileError(navUploadError)
         if (resource) {
           setValues({
             title: resource.title || '', publisher: resource.publisher || '',
@@ -59,7 +72,7 @@ export default function ResourceForm() {
       })
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
-  }, [editing, id])
+  }, [editing, id, navUploadError])
 
   const selectedAuthors = useMemo(() => new Set(values.author_ids), [values.author_ids])
   const selectedCategories = useMemo(() => new Set(values.category_ids), [values.category_ids])
@@ -76,9 +89,39 @@ export default function ResourceForm() {
     update(name, [...next])
   }
 
+  function handleFile(event) {
+    const picked = event.target.files?.[0] || null
+    setFileError(null)
+    setFileInvalid(false)
+
+    if (picked && !ALLOWED_EXTENSIONS.some((ext) => picked.name.toLowerCase().endsWith(ext))) {
+      event.target.value = ''
+      setFile(null)
+      setFileInvalid(true)
+      setFileError({ message: 'فقط فایل‌های PDF و EPUB پذیرفته می‌شوند.', existingId: null })
+      return
+    }
+    setFile(picked)
+  }
+
+  function handleFileCancel() {
+    if (!fileInvalid) return
+    setFile(null)
+    setFileInvalid(false)
+    setFileError(null)
+  }
+
   async function submit(event) {
     event.preventDefault()
     setFormError('')
+
+    if (fileInvalid) {
+      // خطای فایل می‌ماند و چیزی ارسال نمی‌شود
+      document.getElementById('resource-file')?.focus()
+      return
+    }
+    setFileError(null)
+
     const nextErrors = {}
     if (!values.title.trim()) nextErrors.title = ['عنوان الزامی است.']
     if (values.publication_year && (!/^\d{1,4}$/.test(String(values.publication_year)) || Number(values.publication_year) < 1)) {
@@ -95,14 +138,40 @@ export default function ResourceForm() {
       publication_year: values.publication_year ? Number(values.publication_year) : null,
     }
     setSaving(true)
+    let resourceId = id
+
     try {
-      const saved = editing ? await updateResource(id, payload) : await createResource(payload)
-      navigate(`/resources/${saved.id}`, { replace: true })
+      if (editing) await updateResource(id, payload)
+      else resourceId = (await createResource(payload)).id
     } catch (error) {
       const parsed = parseApiError(error)
       setErrors(parsed.fieldErrors || {})
       setFormError(parsed.message || 'ذخیره اطلاعات انجام نشد. ورودی‌ها را بررسی کنید.')
-    } finally { setSaving(false) }
+      setSaving(false)
+      return
+    }
+
+    if (file) {
+      try {
+        await uploadResourceFile(resourceId, file)
+      } catch (error) {
+        const uploadError = describeUploadError(error)
+        setSaving(false)
+        if (editing) {
+          setFileError(uploadError)
+        } else {
+          // منبع draft ساخته شده؛ به ویرایش همان می‌رویم تا تلاش دوباره منبع تکراری نسازد
+          navigate(`/resources/${resourceId}/edit`, {
+            replace: true,
+            state: { uploadError: { ...uploadError, draftSaved: true } },
+          })
+        }
+        return
+      }
+    }
+
+    // صفحه‌ی جزئیات خودش دوباره منبع را می‌گیرد، پس files[] به‌روز نمایش داده می‌شود
+    navigate(`/resources/${resourceId}`, { replace: true })
   }
 
   if (!allowed) return <section><h1>دسترسی غیرمجاز</h1><p>ثبت و ویرایش منابع فقط برای کتابدار و مدیر فعال است.</p><Link to="/">بازگشت به فهرست</Link></section>
@@ -112,7 +181,7 @@ export default function ResourceForm() {
     <section className="resource-form-page">
       <Link to={editing ? `/resources/${id}` : '/'}>بازگشت</Link>
       <h1>{editing ? 'ویرایش منبع' : 'ثبت منبع جدید'}</h1>
-      <p className="auth__note">اطلاعات توصیفی منبع را وارد کنید. بارگذاری فایل در مرحله جداگانه انجام می‌شود.</p>
+      <p className="auth__note">اطلاعات منبع را وارد کنید. فایل منبع را هم می‌توانید همین‌جا بارگذاری کنید (اختیاری).</p>
       {formError && <p className="form-alert" role="alert">{formError}</p>}
       <form className="auth resource-form" onSubmit={submit} noValidate>
         <div className="field">
@@ -166,6 +235,14 @@ export default function ResourceForm() {
           <label className="field__label" htmlFor="resource-policy">سیاست دسترسی</label>
           <select id="resource-policy" className="field__input" value={values.access_policy} onChange={(e) => update('access_policy', e.target.value)}>{POLICIES.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select>
         </div>
+        <ResourceFileField
+          editing={editing}
+          files={currentFiles}
+          error={fileError}
+          disabled={saving}
+          onChange={handleFile}
+          onCancel={handleFileCancel}
+        />
         <button type="submit" className="btn-submit" disabled={saving}>{saving ? 'در حال ذخیره…' : editing ? 'ذخیره تغییرات' : 'ثبت منبع'}</button>
       </form>
     </section>
