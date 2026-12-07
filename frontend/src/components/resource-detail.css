@@ -138,3 +138,45 @@
   overflow-wrap: anywhere;
   text-align: start;
 }
+
+
+/* ───── چرخه عمر منبع ───── */
+
+.lifecycle {
+  margin: 20px 0;
+}
+
+.lifecycle__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.lifecycle__delete {
+  color: var(--danger, #b3261e);
+  border-color: var(--danger, #b3261e);
+}
+
+.lifecycle__confirmation {
+  margin-block-start: 14px;
+  padding: 14px 16px;
+  background: var(--surface, #fff);
+  border: 1px solid var(--border, #e4e2da);
+  border-radius: var(--radius, 10px);
+}
+
+.lifecycle__confirmation > p {
+  margin: 0 0 12px;
+}
+
+.lifecycle__confirm--danger {
+  background: var(--danger, #b3261e);
+}
+
+.lifecycle__confirm--danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--danger, #b3261e) 85%, black);
+}
+
+.lifecycle__error {
+  margin-block-start: 12px;
+}

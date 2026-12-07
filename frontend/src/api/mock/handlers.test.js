@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { parseApiError } from '../../utils/errors.js'
 import { clearTokens, setTokens } from '../tokens.js'
 import * as mock from './handlers.js'
+import { resources } from './data.js'
 
 const failure = async (run) => {
   try {
@@ -156,6 +157,97 @@ describe('mock: جزئیات منبع', () => {
 
   it('شناسه ناموجود 404 است', async () => {
     expect((await failure(() => mock.getResource('nope'))).status).toBe(404)
+  })
+})
+
+
+describe('mock: چرخه عمر منبع', () => {
+  const resourceId = '00000000-0000-4000-8000-000000000001'
+
+  it('کتابدار می‌تواند منبع منتشرشده را بایگانی کند', async () => {
+    await loginAs('librarian', 'lib12345')
+    const result = await mock.archiveResource(resourceId)
+    expect(result.status).toBe('archived')
+
+    // بازگرداندن وضعیت مشترک Mock برای مستقل ماندن تست‌های بعدی
+    await mock.publishResource(resourceId)
+    clearTokens()
+  })
+
+  it('کتابدار می‌تواند منبع بایگانی‌شده را دوباره منتشر کند', async () => {
+    await loginAs('librarian', 'lib12345')
+    await mock.archiveResource(resourceId)
+    const result = await mock.publishResource(resourceId)
+    expect(result.status).toBe('published')
+    clearTokens()
+  })
+
+  it('انتشار مجدد منبع منتشرشده موفق است', async () => {
+    await loginAs('librarian', 'lib12345')
+    const result = await mock.publishResource(resourceId)
+    expect(result.status).toBe('published')
+    clearTokens()
+  })
+
+  it('ناشناس اجازه انتشار و بایگانی ندارد', async () => {
+    expect((await failure(() => mock.publishResource(resourceId))).status).toBe(401)
+    expect((await failure(() => mock.archiveResource(resourceId))).status).toBe(401)
+  })
+
+  it('کاربر عادی اجازه انتشار، بایگانی و حذف ندارد', async () => {
+    await loginAs('user', 'user1234')
+    expect((await failure(() => mock.publishResource(resourceId))).status).toBe(403)
+    expect((await failure(() => mock.archiveResource(resourceId))).status).toBe(403)
+    expect((await failure(() => mock.deleteResource(resourceId))).status).toBe(403)
+    clearTokens()
+  })
+
+  it('کتابدار اجازه حذف ندارد', async () => {
+    await loginAs('librarian', 'lib12345')
+    expect((await failure(() => mock.deleteResource(resourceId))).status).toBe(403)
+    clearTokens()
+  })
+
+  it('فایل غیرجاری به‌تنهایی برای انتشار کافی نیست', async () => {
+    const resource = resources.find(
+      (item) => item.id === '00000000-0000-4000-8000-000000000009',
+    )
+    const originalFiles = resource.files
+
+    try {
+      resource.files = originalFiles.map((file) => ({
+        ...file,
+        is_current: false,
+      }))
+
+      await loginAs('librarian', 'lib12345')
+      const error = await failure(() => mock.publishResource(resource.id))
+
+      expect(error.status).toBe(400)
+      expect(error.fieldErrors.file).toBe('برای انتشار، یک فایل جاری لازم است.')
+    } finally {
+      resource.files = originalFiles
+      clearTokens()
+    }
+  })
+
+  it('بایگانی منبع پیش‌نویس خطای اعتبارسنجی می‌دهد', async () => {
+    await loginAs('librarian', 'lib12345')
+    const error = await failure(() => mock.archiveResource(
+      '00000000-0000-4000-8000-000000000009',
+    ))
+    expect(error.status).toBe(400)
+    clearTokens()
+  })
+
+  it('حذف مدیر نرم است و منبع از دسترس خارج می‌شود', async () => {
+    await loginAs('admin', 'admin1234')
+    await mock.deleteResource(resourceId)
+    expect((await failure(() => mock.getResource(resourceId))).status).toBe(404)
+    expect((await mock.listResources({ page_size: 50 })).results.some(
+      (item) => item.id === resourceId,
+    )).toBe(false)
+    clearTokens()
   })
 })
 

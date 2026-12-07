@@ -95,4 +95,40 @@ describe('صفحه جزئیات منبع', () => {
     expect(await screen.findByRole('heading', { level: 1 })).toBeInTheDocument()
     expect(screen.getByText('پیش‌نویس')).toBeInTheDocument()
   })
+
+  it('کتابدار می‌تواند منبع را منتشر، بایگانی و دوباره منتشر کند', async () => {
+    const { access, refresh } = await login({ username: 'librarian', password: 'lib12345' })
+    setTokens({ access, refresh })
+    renderDetail(id(9))
+
+    await screen.findByRole('heading', { level: 1 })
+    await userEvent.click(screen.getByRole('button', { name: 'انتشار منبع' }))
+    expect(screen.getByText('آیا از انتشار این منبع مطمئن هستید؟')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'تأیید انتشار' }))
+
+    expect(await screen.findByRole('button', { name: 'بایگانی منبع' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'انتشار منبع' })).not.toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'بایگانی منبع' }))
+    await userEvent.click(screen.getByRole('button', { name: 'تأیید بایگانی' }))
+
+    expect(await screen.findByRole('button', { name: 'انتشار منبع' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'انتشار منبع' }))
+    await userEvent.click(screen.getByRole('button', { name: 'تأیید انتشار' }))
+
+    expect(await screen.findByRole('button', { name: 'بایگانی منبع' })).toBeInTheDocument()
+  })
+
+  it('فقط مدیر می‌تواند منبع را حذف کند و پس از حذف به فهرست برمی‌گردد', async () => {
+    const { access, refresh } = await login({ username: 'admin', password: 'admin1234' })
+    setTokens({ access, refresh })
+    renderDetail(id(1), { listSearch: '?page=2&language=fa' })
+
+    await screen.findByRole('heading', { level: 1 })
+    await userEvent.click(screen.getByRole('button', { name: 'حذف منبع' }))
+    expect(screen.getByText(/آیا از حذف این منبع مطمئن هستید/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'تأیید حذف' }))
+
+    expect(await screen.findByText('فهرست')).toBeInTheDocument()
+  })
 })
