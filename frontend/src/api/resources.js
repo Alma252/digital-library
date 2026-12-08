@@ -28,3 +28,12 @@ export const uploadResourceFile = (id, file) => {
   // Content-Type را دستی نگذار؛ مرورگر multipart و boundary را خودش می‌سازد
   return data(client.post(`/resources/${id}/files/`, body))
 }
+
+export const publishResource = (id) =>
+  USE_MOCK ? mock.publishResource(id) : data(client.post(`/resources/${id}/publish/`))
+
+export const archiveResource = (id) =>
+  USE_MOCK ? mock.archiveResource(id) : data(client.post(`/resources/${id}/archive/`))
+
+export const deleteResource = (id) =>
+  USE_MOCK ? mock.deleteResource(id) : client.delete(`/resources/${id}/`)

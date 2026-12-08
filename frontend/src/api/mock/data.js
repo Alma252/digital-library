@@ -70,6 +70,7 @@ function build(index) {
         file_type: fileType,
         size: 1048576 * (1 + (n % 7)),
         processing_status: 'ready',
+        is_current: true,
       },
     ],
     file_type: fileType,

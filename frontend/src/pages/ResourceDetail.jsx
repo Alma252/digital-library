@@ -1,10 +1,12 @@
 import { Fragment, useState } from 'react'
-import { Link, useLocation, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import ResourceActions from '../components/ResourceActions.jsx'
+import { archiveResource, deleteResource, publishResource } from '../api/resources.js'
 import StateMessage from '../components/StateMessage.jsx'
 import { useAuth } from '../context/useAuth.js'
 import useResource from '../hooks/useResource.js'
 import { faNumber, formatDate, formatFileSize } from '../utils/format.js'
+import { parseApiError } from '../utils/errors.js'
 import { ACCESS_LABELS, CALENDAR_LABELS, FILE_TYPE_LABELS, LANGUAGE_LABELS, STATUS_LABELS, label } from '../utils/labels.js'
 import '../components/forms.css'
 import '../components/resource-detail.css'
@@ -60,9 +62,13 @@ function ErrorState({ error, onRetry, isAuthenticated, backLink }) {
 export default function ResourceDetail() {
   const { id } = useParams()
   const location = useLocation()
+  const navigate = useNavigate()
   const { isAuthenticated, user } = useAuth()
   const { status, data: resource, error, reload } = useResource(id)
   const [notice, setNotice] = useState('')
+  const [pendingAction, setPendingAction] = useState(null)
+  const [lifecycleLoading, setLifecycleLoading] = useState(false)
+  const [lifecycleError, setLifecycleError] = useState('')
 
   // «بازگشت» به همان فهرست با همان جست‌وجو، صفحه و فیلترها
   const backLink = (
@@ -70,6 +76,38 @@ export default function ResourceDetail() {
       بازگشت به فهرست منابع
     </Link>
   )
+
+  async function confirmLifecycleAction() {
+    if (!pendingAction || lifecycleLoading) return
+
+    setLifecycleLoading(true)
+    setLifecycleError('')
+
+    try {
+      if (pendingAction === 'publish') {
+        await publishResource(id)
+      } else if (pendingAction === 'archive') {
+        await archiveResource(id)
+      } else if (pendingAction === 'delete') {
+        await deleteResource(id)
+        navigate({ pathname: '/', search: location.state?.listSearch || '' })
+        return
+      }
+
+      setPendingAction(null)
+      reload()
+    } catch (error) {
+      const parsed = parseApiError(error)
+      const details = [
+        ...parsed.formErrors,
+        ...Object.values(parsed.fieldErrors),
+      ].filter(Boolean)
+
+      setLifecycleError(details.length ? details.join(' ') : parsed.message)
+    } finally {
+      setLifecycleLoading(false)
+    }
+  }
 
   let content
   if (status === 'loading') {
@@ -92,6 +130,17 @@ export default function ResourceDetail() {
       ['کلیدواژه‌ها', keywords],
       ['تاریخ ثبت', formatDate(createdAt)],
     ].filter(([, value]) => value)
+
+    const isStaff = user?.role === 'admin' || user?.role === 'librarian'
+    const canPublish = isStaff && ['draft', 'archived'].includes(resourceStatus)
+    const canArchive = isStaff && resourceStatus === 'published'
+    const canDelete = user?.role === 'admin'
+
+    const actionLabels = {
+      publish: { question: 'آیا از انتشار این منبع مطمئن هستید؟', confirm: 'تأیید انتشار' },
+      archive: { question: 'آیا از بایگانی این منبع مطمئن هستید؟', confirm: 'تأیید بایگانی' },
+      delete: { question: 'آیا از حذف این منبع مطمئن هستید؟ این عملیات منبع را از فهرست خارج می‌کند.', confirm: 'تأیید حذف' },
+    }
 
     content = (
       <>
@@ -126,6 +175,86 @@ export default function ResourceDetail() {
           <p className="detail__notice" role="status">
             {notice}
           </p>
+        )}
+
+        {(canPublish || canArchive || canDelete) && (
+          <section className="lifecycle" aria-label="مدیریت چرخه عمر منبع">
+            <h2 className="detail__heading">مدیریت منبع</h2>
+            <div className="lifecycle__actions">
+              {canPublish && (
+                <button
+                  type="button"
+                  className="btn btn--primary"
+                  onClick={() => {
+                    setLifecycleError('')
+                    setPendingAction('publish')
+                  }}
+                  disabled={lifecycleLoading}
+                >
+                  انتشار منبع
+                </button>
+              )}
+              {canArchive && (
+                <button
+                  type="button"
+                  className="btn btn--secondary"
+                  onClick={() => {
+                    setLifecycleError('')
+                    setPendingAction('archive')
+                  }}
+                  disabled={lifecycleLoading}
+                >
+                  بایگانی منبع
+                </button>
+              )}
+              {canDelete && (
+                <button
+                  type="button"
+                  className="btn btn--secondary lifecycle__delete"
+                  onClick={() => {
+                    setLifecycleError('')
+                    setPendingAction('delete')
+                  }}
+                  disabled={lifecycleLoading}
+                >
+                  حذف منبع
+                </button>
+              )}
+            </div>
+
+            {pendingAction && (
+              <div className="lifecycle__confirmation" aria-labelledby="lifecycle-confirm-title">
+                <p id="lifecycle-confirm-title">{actionLabels[pendingAction].question}</p>
+                <div className="lifecycle__actions">
+                  <button
+                    type="button"
+                    className={`btn btn--primary${pendingAction === 'delete' ? ' lifecycle__confirm--danger' : ''}`}
+                    onClick={confirmLifecycleAction}
+                    disabled={lifecycleLoading}
+                  >
+                    {lifecycleLoading ? 'در حال انجام…' : actionLabels[pendingAction].confirm}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn--ghost"
+                    onClick={() => {
+                      setPendingAction(null)
+                      setLifecycleError('')
+                    }}
+                    disabled={lifecycleLoading}
+                  >
+                    انصراف
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {lifecycleError && (
+              <p className="form-alert lifecycle__error" role="alert">
+                {lifecycleError}
+              </p>
+            )}
+          </section>
         )}
 
         <dl className="detail__meta">

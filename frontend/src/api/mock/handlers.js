@@ -86,6 +86,7 @@ export async function listResources(params = {}) {
   const wantedCategories = [].concat(params.category ?? []).filter((id) => id !== '').map(String)
 
   const filtered = resources.filter((r) => {
+    if (r.is_deleted) return false
     if (!isStaff(user) && r.status !== 'published') return false
     if (wantedCategories.length > 0 && !r.categories.some((c) => wantedCategories.includes(String(c.id)))) return false
     if (params.language && r.language !== params.language) return false
@@ -136,10 +137,96 @@ export async function getResource(id) {
 
   const user = currentUser()
   const resource = resources.find((r) => r.id === id)
-  if (!resource || (!isStaff(user) && resource.status !== 'published')) {
+  if (!resource || resource.is_deleted || (!isStaff(user) && resource.status !== 'published')) {
     throw apiError(404, { code: 'not_found', message: 'منبع پیدا نشد.' })
   }
   return toDetail(resource, user)
+}
+
+function requireStaff(user) {
+  if (!user) {
+    throw apiError(401, { code: 'unauthorized', message: 'برای ادامه باید وارد شوید.' })
+  }
+  if (!isStaff(user)) {
+    throw apiError(403, { code: 'forbidden', message: 'اجازه انجام این عملیات را ندارید.' })
+  }
+}
+
+function findActiveResource(id) {
+  const resource = resources.find((item) => item.id === id && !item.is_deleted)
+  if (!resource) {
+    throw apiError(404, { code: 'not_found', message: 'منبع پیدا نشد.' })
+  }
+  return resource
+}
+
+export async function publishResource(id) {
+  await delay()
+  const user = currentUser()
+  requireStaff(user)
+  const resource = findActiveResource(id)
+
+  if (resource.status === 'published') return toDetail(resource, user)
+
+  const errors = {}
+  if (!String(resource.title || '').trim()) {
+    errors.title = ['عنوان منبع الزامی است.']
+  }
+  if (!(resource.files || []).some(
+    (file) => file.is_current === true && file.processing_status === 'ready',
+  )) {
+    errors.file = ['برای انتشار، یک فایل جاری لازم است.']
+  }
+  if (!['public', 'members', 'restricted'].includes(resource.access_policy)) {
+    errors.access_policy = ['سیاست دسترسی معتبر الزامی است.']
+  }
+  if (Object.keys(errors).length) {
+    throw apiError(400, {
+      code: 'validation_error',
+      message: 'ورودی نامعتبر است.',
+      errors,
+    })
+  }
+
+  resource.status = 'published'
+  resource.updated_at = new Date().toISOString()
+  return toDetail(resource, user)
+}
+
+export async function archiveResource(id) {
+  await delay()
+  const user = currentUser()
+  requireStaff(user)
+  const resource = findActiveResource(id)
+
+  if (resource.status !== 'published') {
+    const message = 'فقط منبع منتشرشده را می‌شود بایگانی کرد.'
+    throw apiError(400, {
+      code: 'validation_error',
+      message,
+      errors: { non_field_errors: [message] },
+    })
+  }
+
+  resource.status = 'archived'
+  resource.updated_at = new Date().toISOString()
+  return toDetail(resource, user)
+}
+
+export async function deleteResource(id) {
+  await delay()
+  const user = currentUser()
+  if (!user) {
+    throw apiError(401, { code: 'unauthorized', message: 'برای ادامه باید وارد شوید.' })
+  }
+  if (user.role !== 'admin') {
+    throw apiError(403, { code: 'forbidden', message: 'فقط مدیر سامانه اجازه حذف منبع را دارد.' })
+  }
+
+  const resource = findActiveResource(id)
+  resource.is_deleted = true
+  resource.deleted_at = new Date().toISOString()
+  resource.updated_at = resource.deleted_at
 }
 
 export async function listCategories() {
@@ -226,6 +313,7 @@ export async function uploadResourceFile(id, file) {
     file_type: type,
     size: file?.size ?? 0,
     processing_status: 'ready',
+    is_current: true,
   }
   resource.files = [...(resource.files || []).filter((item) => item.file_type !== type), uploaded]
   resource.file_type = resource.file_type || type
