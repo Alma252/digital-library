@@ -1,5 +1,6 @@
 import { Route, Routes } from "react-router-dom";
 import Layout from "./components/Layout";
+import DashboardLayout from "./components/DashboardLayout.jsx";
 import ProtectedRoute from "./components/ProtectedRoute.jsx";
 import Login from "./pages/Login";
 import Register from "./pages/Register";
@@ -7,6 +8,8 @@ import ResourceDetail from "./pages/ResourceDetail";
 import ResourceList from "./pages/ResourceList";
 import ResourceForm from "./pages/ResourceForm";
 import ChangePassword from "./pages/ChangePassword.jsx";
+import ComingSoon from "./pages/ComingSoon.jsx";
+import Dashboard from "./pages/Dashboard.jsx";
 
 export default function App() {
   return (
@@ -21,6 +24,13 @@ export default function App() {
 
         <Route element={<ProtectedRoute />}>
           <Route path="change-password" element={<ChangePassword />} />
+          <Route path="dashboard" element={<DashboardLayout />}>
+            <Route index element={<Dashboard />} />
+            <Route element={<ProtectedRoute roles={["admin"]} />}>
+              <Route path="users" element={<ComingSoon title="کاربران و نقش‌ها" />} />
+              <Route path="activity" element={<ComingSoon title="لاگ عملیات" />} />
+            </Route>
+          </Route>
         </Route>
       </Route>
     </Routes>
