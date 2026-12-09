@@ -1,4 +1,4 @@
-# قرارداد API نسخه ۱.۴
+# نسخه ۲.۰ (اسپرینت ۲)
 
 آدرس پایه: `/api/` | فرمت: JSON (به‌جز آپلود فایل: `multipart/form-data`) | احراز هویت: هدر `Authorization: Bearer <access>`
 
@@ -156,7 +156,7 @@
 - تعداد صفحات = `ceil(count / page_size)`
 - مرتب‌سازی ثابت است: جدیدترین اول
 - صفحه‌ی خارج از محدوده: 404 `not_found`
-- `search`: در اسپرینت ۱ فقط روی عنوان و نام نویسنده
+- `search`: در اسپرینت ۱ فقط روی عنوان و نام نویسنده (از ۲.۰ جست‌وجوی گسترده‌تر؛ بخش ۷ نسخه ۲.۰)
 - `category`: می‌تواند چندبار تکرار شود (`category=1&category=2`). منابعی برمی‌گردند که **حداقل یکی** از این دسته‌ها را داشته باشند (رابطه‌ی «یا»). مقدار غیرعدد: 400. رابطه با فیلترهای دیگر مثل `language` همیشه «و» است.
 - `file_type`: `pdf` یا `epub`
 
@@ -280,6 +280,7 @@
 - مهمان 401، کاربر عادی 403.
 
 ## ویرایش منبع
+(از ۲.۰: فیلد updated_at در PATCH الزامی است؛ بخش ۸ نسخه ۲.۰)
 
 `PATCH /resources/{id}/` (فقط کتابدار/مدیر) ← **200** با ساختار «جزئیات منبع».
 
@@ -400,4 +401,216 @@
 
 - هر 404 (حتی شناسه‌ی ناموجود) قالب `{code: "not_found", message}` دارد.
 - `file_type` در فهرست و جزئیات برای منبع بدون فایل `null` است.
-- مدل‌های `Plan`، `Subscription`، `AccessGrant` و `ActivityLog` endpoint ندارند؛ اثر اشتراک و مجوز فقط از طریق `access_status` و `permissions` دیده می‌شود.
+- از نسخه ۲.۰ این مدل‌ها endpoint مدیریتی دارند (بخش‌های ۱ تا ۴ نسخه ۲.۰). اثر اشتراک و مجوز روی منابع همچنان از `access_status` و `permissions` دیده می‌شود.
+
+
+## قواعد عمومی
+- همه زمان‌ها ISO 8601 و UTC هستند (`2026-12-09T10:30:00Z`).
+- فهرست‌های پنل (طرح‌ها، اشتراک‌ها، مجوزها، کاربران، سابقه، منابع پنل) همان قالب صفحه‌بندی فهرست منابع را دارند: `count`، `page`، `page_size`، `total_pages`، `next`، `previous`، `results` (پیش‌فرض ۱۰، حداکثر ۵۰). ترتیب همیشه پایدار است: مرتب‌سازی اصلی، بعد `id`.
+- مهمان ← ۴۰۱. نقش ناکافی ← ۴۰۳ `forbidden`.
+- کدهای خطای جدید: `edit_conflict` (409)، `already_exists` (409)، `already_processing` (409)، `last_admin` (409). بقیه خطاها همان قالب `{code, message, errors}` را دارند.
+- هر عملیات مدیریتی در سابقه ثبت می‌شود (بخش ۴).
+
+## ۱) طرح‌ها و اشتراک‌ها (فقط مدیر)
+
+| متد | آدرس | شرح |
+|---|---|---|
+| GET | `/plans/?is_active=&page=` | فهرست طرح‌ها |
+| POST | `/plans/` | ساخت طرح ← 201 |
+| PATCH | `/plans/{id}/` | ویرایش طرح ← 200 |
+| GET | `/subscriptions/?user=&plan=&status=&page=` | فهرست اشتراک‌ها (`status` یکی از `active`، `expired`، `cancelled`) |
+| POST | `/subscriptions/` | فعال‌سازی دستی ← 201 |
+| POST | `/subscriptions/{id}/renew/` | تمدید ← 200 |
+| POST | `/subscriptions/{id}/cancel/` | لغو ← 200 |
+
+بدنه ساخت طرح:
+```json
+{ "name": "طرح ماهانه", "duration_days": 30, "description": "", "is_active": true, "category_ids": [2], "resource_ids": [] }
+```
+نمونه طرح در پاسخ:
+```json
+{
+  "id": 1, "name": "طرح ماهانه", "duration_days": 30, "description": "", "is_active": true,
+  "categories": [{ "id": 2, "name": "علوم کامپیوتر" }],
+  "resources": [],
+  "created_at": "2026-12-09T10:30:00Z"
+}
+```
+- `name` یکتا است و `duration_days` عدد مثبت است (خطا زیر همان کلید).
+- تغییر `duration_days` روی اشتراک‌های موجود اثر نمی‌گذارد (`end_date` آن‌ها ثابت است).
+- غیرفعال‌کردن طرح (`is_active: false`) دسترسی همه اشتراک‌های آن را از درخواست بعدی قطع می‌کند. عضویت در طرح فقط منابع پوشش‌داده‌شده را باز می‌کند.
+
+بدنه فعال‌سازی: `{ "user_id": 12, "plan_id": 1, "request_id": "uuid" }`
+- شروع = اکنون و پایان = شروع + `duration_days`.
+- اگر برای همین کاربر و طرح اشتراکی با وضعیت فعال (حتی از نظر زمان منقضی) هست ← 409 `already_exists` با `subscription_id` در پاسخ. باید تمدید شود.
+- طرح یا کاربر غیرفعال ← 400 با کلید `plan_id` یا `user_id`.
+
+`request_id` (UUID) در فعال‌سازی و تمدید: فرانت برای هر کلیک یکی می‌سازد. اگر همان شناسه دوباره بیاید، همان نتیجه قبلی با 200 برمی‌گردد و دوباره فعال یا تمدید نمی‌شود.
+
+قواعد تمدید:
+
+| وضعیت فعلی | نتیجه |
+|---|---|
+| فعال (`end_date` در آینده) | `end_date` جدید = `end_date` فعلی + `duration_days` |
+| منقضی (`end_date` گذشته) | `start_date` = اکنون، `end_date` = اکنون + `duration_days`، دوباره فعال |
+| لغوشده | 400 با `non_field_errors`: «اشتراک لغوشده را نمی‌شود تمدید کرد؛ اشتراک جدید فعال کنید.» |
+
+- `status` در پاسخ‌ها همیشه وضعیت **مؤثر** است: لحظه‌ای که `end_date` برسد (`end_date <= اکنون`) اشتراک `expired` است.
+- لغو از درخواست بعدی اثر می‌کند و فایل‌هایی که قبلاً دریافت شده‌اند به‌دست ما پاک نمی‌شوند. لغوی که قبلاً لغو شده، بدون تغییر 200 می‌دهد.
+- پرداخت واقعی نداریم. فعال‌سازی دستی نباید در رابط به‌عنوان پرداخت نمایش داده شود.
+
+نمونه اشتراک:
+```json
+{
+  "id": 7,
+  "user": { "id": 12, "username": "demo_subscriber" },
+  "plan": { "id": 1, "name": "طرح ماهانه" },
+  "status": "active",
+  "start_date": "2026-12-01T00:00:00Z",
+  "end_date": "2026-12-31T00:00:00Z",
+  "created_at": "2026-12-01T00:00:00Z"
+}
+```
+
+`GET /auth/me/` فیلد جدید دارد (فقط اشتراک‌های خود کاربر، تازه‌ترین اول، حداکثر ۱۰، با وضعیت مؤثر):
+```json
+{
+  "id": 12, "username": "demo_subscriber", "email": "…", "role": "user",
+  "subscriptions": [
+    { "id": 7, "plan": { "id": 1, "name": "طرح ماهانه" }, "status": "active",
+      "start_date": "2026-12-01T00:00:00Z", "end_date": "2026-12-31T00:00:00Z" }
+  ]
+}
+```
+
+## ۲) مجوز اختصاصی (فقط مدیر)
+
+| متد | آدرس | شرح |
+|---|---|---|
+| GET | `/grants/?user=&group=&resource=&category=&operation=&state=&page=` | فهرست |
+| POST | `/grants/` | اعطا ← 201 |
+| POST | `/grants/{id}/revoke/` | لغو ← 200 |
+
+بدنه اعطا:
+```json
+{ "user_id": 12, "resource_id": "uuid", "operation": "read", "valid_from": null, "valid_until": "2027-01-30T00:00:00Z" }
+```
+- دقیقاً یکی از `user_id` و `group_id`، و دقیقاً یکی از `resource_id` و `category_id`. وگرنه 400 `non_field_errors`.
+- `operation` یکی از `view_info`، `preview`، `read`، `download` است (مجوز `preview` ذخیره می‌شود ولی در این نسخه اثری ندارد).
+- `valid_until` باید بعد از `valid_from` و در آینده باشد.
+- مجوز یکسان لغونشده (همان گیرنده، هدف و عملیات) ← 409 `already_exists` با `grant_id`.
+- گروه‌ها فعلاً فقط در پنل Django ساخته می‌شوند و endpoint مدیریت گروه نداریم.
+- لغو رکورد را پاک نمی‌کند (`revoked_at` پر می‌شود) و از درخواست بعدی اثر می‌کند. لغوی که قبلاً لغو شده بدون تغییر 200 می‌دهد.
+
+نمونه:
+```json
+{
+  "id": 3,
+  "grantee": { "type": "user", "id": 12, "name": "demo_researcher" },
+  "target": { "type": "resource", "id": "uuid", "name": "عنوان منبع" },
+  "operation": "read",
+  "valid_from": null, "valid_until": "2027-01-30T00:00:00Z", "revoked_at": null,
+  "state": "active",
+  "granted_by": { "id": 1, "username": "demo_admin" },
+  "created_at": "2026-12-09T10:30:00Z"
+}
+```
+`state`: `active`، `scheduled` (`valid_from` در آینده)، `expired`، `revoked`.
+
+## ۳) کاربران و نقش‌ها (فقط مدیر)
+
+| متد | آدرس | شرح |
+|---|---|---|
+| GET | `/users/?search=&role=&is_active=&page=` | فهرست |
+| POST | `/users/` | ساخت کاربر ← 201 |
+| PATCH | `/users/{id}/` | تغییر `role` یا `is_active` ← 200 |
+
+- بدنه ساخت: `{ "username", "email", "password", "role": "librarian" | "user" }`. رمز با اطلاعات کاربر سنجیده می‌شود و در هیچ پاسخی نمی‌آید. ساخت مدیر از این مسیر ممکن نیست.
+- نمونه: `{ "id", "username", "email", "role", "is_active", "date_joined", "last_login" }`
+- مدیر نمی‌تواند نقش یا فعال‌بودن حساب خودش را عوض کند (400 `non_field_errors`).
+- تغییر نقش یا غیرفعال‌کردن آخرین مدیر فعال ← 409 `last_admin`.
+- کاربر `superuser` با نقش `admin` نمایش داده می‌شود و از این مسیر تغییرپذیر نیست (400).
+- با تغییر نقش یا غیرفعال‌کردن، همه refreshهای آن کاربر باطل می‌شوند. حساب غیرفعال با access معتبر هم 401 می‌گیرد، و نقش جدید از درخواست بعدی اعمال می‌شود.
+
+## ۴) سابقه عملیات (فقط مدیر)
+
+`GET /activity/?actor=&action=&result=&target_type=&target_id=&from=&to=&page=` فقط خواندنی و تازه‌ترین اول.
+```json
+{ "id": 41, "created_at": "2026-12-09T10:30:00Z", "actor": { "id": 1, "username": "demo_admin" },
+  "action": "resource.publish", "target_type": "resource", "target_id": "uuid", "result": "success", "note": "" }
+```
+- `action` نام کامل است یا پیشوند با نقطه (`resource.`). `result` یکی از `success` و `failure`. `from` و `to` تاریخ یا زمان ISO و هر دو شامل‌اند. بازه برعکس ← 400 با کلید `to`.
+- هرگز رمز، توکن یا متن فایل محرمانه در `note` نمی‌آید.
+- نام‌های `action`: `resource.publish`، `resource.archive`، `resource.delete`، `resource.update_policy`، `file.extract`، `user.create`، `user.change_role`، `user.deactivate`، `user.activate`، `plan.create`، `plan.update`، `subscription.activate`، `subscription.renew`، `subscription.cancel`، `grant.create`، `grant.revoke`.
+
+## ۵) منابع در پنل (کتابدار و مدیر)
+
+`GET /panel/resources/?search=&status=&access_policy=&file_type=&extraction=&page=&page_size=`
+- منابع حذف‌شده نمی‌آیند. پیش‌نویس و بایگانی‌شده می‌آیند. ترتیب: `-updated_at` و بعد `id`.
+- `search` روی عنوان و نام نویسنده است (با نرمال‌سازی بخش ۹).
+- `extraction` وضعیت فایل جاری است: `pending`، `processing`، `done`، `failed`، `no_text`، یا `no_file` (بدون فایل).
+```json
+{
+  "id": "uuid", "title": "…", "authors": [{ "id": 1, "name": "…" }],
+  "status": "draft", "access_policy": "public", "file_type": "pdf",
+  "created_by": { "id": 3, "username": "demo_librarian" },
+  "created_at": "…", "updated_at": "…",
+  "files": [ { "id": 5, "original_name": "book.pdf", "file_type": "pdf", "size": 1048576,
+               "extraction_status": "done", "extraction_error": "", "extracted_at": "…" } ]
+}
+```
+
+## ۶) استخراج متن (کتابدار و مدیر)
+
+- هر آیتم `files[]` در جزئیات و پنل فیلد `extraction_status` دارد (`pending`، `processing`، `done`، `failed`، `no_text`). فیلدهای `extraction_error` و `extracted_at` فقط برای کتابدار و مدیر پر می‌شوند و برای بقیه `null` هستند.
+- `processing_status: "ready"` فقط یعنی فایل ذخیره و اعتبارسنجی شده. به استخراج متن ربطی ندارد.
+- هر نسخه جدید فایل با `pending` شروع می‌شود. اجرای واقعی با یک دستور سرور (`process_extractions`) انجام می‌شود و پاسخ آپلود منتظرش نمی‌ماند.
+- `no_text` یعنی فایل متن قابل استخراج ندارد (مثلاً اسکن). خطا نیست و تا اضافه‌شدن OCR جست‌وجو فقط با فراداده انجام می‌شود. `failed` هرگز موفقیت اعلام نمی‌شود و `extraction_error` پیام کوتاه خطا را دارد.
+- `POST /resources/{id}/files/{file_id}/extract/` ← 202 با `{ "id": 5, "extraction_status": "pending" }`. اگر همان لحظه در حال پردازش است ← 409 `already_processing`. منبع حذف‌شده یا فایل ناموجود ← 404.
+
+## ۷) جست‌وجو در `GET /resources/`
+
+| پارامتر | شرح |
+|---|---|
+| `search` | جست‌وجوی نرمال‌شده در عنوان، نام نویسنده، ناشر، کلمات کلیدی و توضیحات. همه کلمه‌ها باید پیدا شوند و هر کلمه به‌صورت پیشوند هم تطبیق می‌خورد. حداقل ۲ و حداکثر ۱۰۰ نویسه، وگرنه 400 زیر `search` |
+| `in_text` | `true`: علاوه بر فراداده در متن استخراج‌شده فایل جاری هم می‌گردد. فقط روی منابعی که کاربر مجوز `read` آن‌ها را دارد (نه فقط دیدن اطلاعات) |
+| `calendar` | `shamsi` یا `gregorian` |
+| `year_from`، `year_to` | بازه سال انتشار؛ بدون `calendar` ← 400 زیر `calendar`. عدد نامعتبر یا `year_from` بزرگ‌تر از `year_to` ← 400 زیر همان کلید. فقط منابع با همان تقویم مقایسه می‌شوند و هیچ تبدیلی بین شمسی و میلادی انجام نمی‌شود |
+| `accessible` | `true`: فقط منابعی که کاربر مجوز `read` یا `download` آن‌ها را دارد (با اشتراک یا مجوز اختصاصی) |
+| `ordering` | `relevance` (پیش‌فرض وقتی `search` هست؛ بدون `search` ← 400)، `-created_at` (پیش‌فرض)، `created_at`، `title`، `-title`، `publication_year`، `-publication_year` (این دو فقط با `calendar` و فقط منابع همان تقویم) |
+
+- فیلتر `category` و بقیه همان قبلی‌اند. فیلترهای مختلف با «و» ترکیب می‌شوند.
+- با `search` در هر آیتم فیلد `matched_in` می‌آید: `["metadata"]`، `["text"]` یا هر دو. منبع وقتی پیدا می‌شود که همه کلمه‌ها در فراداده یا همه در متن باشند (ترکیب دو منبع جدا لازم نیست).
+- `count` و نتیجه فقط از منابع مجاز ساخته می‌شود. متن و خلاصه‌ای از منبع غیرمجاز هرگز برنمی‌گردد.
+- بعد از بایگانی، حذف یا لغو مجوز، نتیجه از درخواست بعدی اثر می‌کند.
+- نتیجه خالی 200 با `count: 0` است.
+- محدودیت درخواست: `in_text=true` تا ۳۰ در دقیقه و بقیه تا ۱۲۰ در دقیقه (به ازای کاربر یا آدرس). بیشتر ← 429 `throttled` با `retry_after`.
+
+## ۸) هشدار مشابه و تعارض ویرایش
+
+**هشدار مشابه (کتابدار و مدیر):** `GET /resources/similar/?title=&isbn=&exclude=<id>` ← 200:
+```json
+{ "title_matches": [{ "id": "uuid", "title": "…", "status": "published" }], "isbn_matches": [] }
+```
+- عنوان مشابه یعنی بعد از نرمال‌سازی و حذف فاصله و علائم برابر باشد. شابک مشابه یعنی بعد از حذف خط تیره و فاصله برابر باشد. حداکثر ۵ مورد از هر نوع، منبع حذف‌شده نمی‌آید.
+- بدون `title` و `isbn` ← 400.
+- پاسخ‌های موفق `POST /resources/` و `PATCH /resources/{id}/` هم فیلد `warnings` دارند: `[{ "code": "similar_title" | "similar_isbn", "message": "…", "resource_ids": ["uuid"] }]`.
+- هشدار **هرگز مانع ثبت نیست** و چیزی حذف نمی‌کند.
+
+**تعارض ویرایش:** در `PATCH /resources/{id}/` فیلد `updated_at` (همان مقداری که در جزئیات گرفته‌اید) الزامی است.
+- نبودن آن ← 400 زیر `updated_at`.
+- اگر منبع بعد از آن ویرایش، بایگانی یا منتشر شده باشد ← 409:
+```json
+{ "code": "edit_conflict", "message": "این منبع بعد از باز کردن فرم تغییر کرده است.", "current_updated_at": "2026-12-09T11:00:00Z" }
+```
+فرانت باید داده‌های کاربر را نگه دارد، تعارض را نشان بدهد و اجازه بارگذاری دوباره بدهد. تغییری بی‌صدا بازنویسی نمی‌شود.
+
+## ۹) نرمال‌سازی فارسی (برای جست‌وجو و تشخیص مشابه)
+فقط در جست‌وجو اعمال می‌شود و متن ذخیره‌شده هرگز عوض نمی‌شود. به ترتیب:
+1. `NFKC`
+2. `ي ى` ← `ی`، `ك` ← `ک`، `ة` ← `ه`، `أ إ` ← `ا`، `ؤ` ← `و`
+3. حذف اعراب و علامت‌های ترکیبی، کشیده (ـ) و نیم‌فاصله (ZWNJ)
+4. ارقام فارسی و عربی ← لاتین
+5. فاصله‌های پشت‌سرهم ← یکی، حذف فاصله ابتدا و انتها، حروف لاتین کوچک
+
+مثال: `می‌خواهم` ← `میخواهم` و `سال ۱۳۹۰` ← `سال 1390`. محدودیت شناخته‌شده: «می خواهم» (با فاصله) با «میخواهم» یکی نمی‌شود.
