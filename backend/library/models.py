@@ -2,6 +2,8 @@ import uuid
 from django.conf import settings
 from django.db import models
 from django.db.models import Q
+from django.contrib.postgres.indexes import GinIndex
+from django.contrib.postgres.search import SearchVectorField
 
 class Author(models.Model):
     name = models.CharField(max_length=255, unique=True)
@@ -65,9 +67,13 @@ class Resource(models.Model):
     )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+    tags = models.ManyToManyField("Tag", blank=True, related_name="resources")
+    search_text = models.TextField(blank=True, default="")
+    search_vector = SearchVectorField(null=True)
 
     class Meta:
         ordering = ["-created_at"]
+        indexes = [GinIndex(fields=["search_vector"], name="resource_search_vector_gin")]
 
     def __str__(self):
         return self.title
@@ -95,6 +101,21 @@ class FileVersion(models.Model):
 
     def __str__(self):
         return f"{self.original_name} ({self.sha256[:8]})"
+
+    class ExtractionStatus(models.TextChoices):
+        PENDING = "pending", "در صف"
+        PROCESSING = "processing", "در حال پردازش"
+        DONE = "done", "انجام شد"
+        FAILED = "failed", "ناموفق"
+        NO_TEXT = "no_text", "بدون متن قابل استخراج"
+
+    extraction_status = models.CharField(
+        max_length=12, choices=ExtractionStatus.choices,
+        default=ExtractionStatus.PENDING, db_index=True,
+    )
+    extraction_error = models.CharField(max_length=200, blank=True)
+    extraction_started_at = models.DateTimeField(null=True, blank=True)
+    extracted_at = models.DateTimeField(null=True, blank=True)
 
 
 class Plan(models.Model):
@@ -138,8 +159,14 @@ class Subscription(models.Model):
         constraints = [
             models.CheckConstraint(
                 condition=Q(end_date__gt=models.F("start_date")), name="subscription_end_after_start"
-            )
+            ),
+            models.UniqueConstraint(
+                fields=["user", "plan"],
+                condition=Q(status="active"),
+                name="one_active_subscription_per_user_plan",
+            ),
         ]
+
 
     def __str__(self):
         return f"{self.user_id} - {self.plan_id} ({self.status})"
@@ -222,3 +249,67 @@ class ActivityLog(models.Model):
 
     class Meta:
         ordering = ["-created_at"]
+
+
+class Tag(models.Model):
+    name = models.CharField(max_length=100, unique=True)
+
+    def __str__(self):
+        return self.name
+
+
+class FileText(models.Model):
+    """متن استخراج‌شده از یک نسخه فایل."""
+
+    version = models.OneToOneField(FileVersion, on_delete=models.CASCADE, related_name="extracted")
+    text = models.TextField()                       # متن اصلی، بدون تغییر
+    normalized_text = models.TextField()            # فقط برای جست‌وجو
+    search_vector = SearchVectorField(null=True)
+    char_count = models.PositiveIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [GinIndex(fields=["search_vector"], name="filetext_search_vector_gin")]
+
+
+class SubscriptionOperation(models.Model):
+    """سابقه عملیات اشتراک؛ request_id یکتا جلوی فعال‌سازی و تمدید تکراری را می‌گیرد."""
+
+    class Kind(models.TextChoices):
+        ACTIVATE = "activate", "فعال‌سازی"
+        RENEW = "renew", "تمدید"
+        CANCEL = "cancel", "لغو"
+
+    subscription = models.ForeignKey(Subscription, on_delete=models.CASCADE, related_name="operations")
+    kind = models.CharField(max_length=10, choices=Kind.choices)
+    request_id = models.UUIDField(default=uuid.uuid4, unique=True)
+    performed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    previous_end_date = models.DateTimeField(null=True, blank=True)
+    new_end_date = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class UsageEvent(models.Model):
+    """رویداد استفاده برای گزارش‌ها. مشاهده صفحه و دانلود موفق عمداً جدا هستند."""
+
+    class Kind(models.TextChoices):
+        PAGE_VIEW = "page_view", "مشاهده صفحه منبع"
+        READ = "read", "مطالعه آنلاین"
+        DOWNLOAD = "download", "دانلود"
+
+    resource = models.ForeignKey(Resource, on_delete=models.CASCADE, related_name="usage_events")
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True,
+        on_delete=models.SET_NULL, related_name="usage_events",
+    )
+    kind = models.CharField(max_length=12, choices=Kind.choices)
+    success = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        indexes = [
+            models.Index(fields=["resource", "kind", "created_at"], name="usage_resource_kind_idx"),
+            models.Index(fields=["kind", "success", "created_at"], name="usage_kind_success_idx"),
+        ]
