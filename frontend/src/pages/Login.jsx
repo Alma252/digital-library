@@ -84,7 +84,7 @@ export default function Login() {
           required
           ltr
         />
-        <button type="submit" className="btn-submit" disabled={submitting}>
+        <button type="submit" className="btn btn--primary btn--block" disabled={submitting}>
           {submitting ? "در حال ورود…" : "وارد شوید"}
         </button>
       </form>

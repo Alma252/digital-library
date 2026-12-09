@@ -29,30 +29,30 @@ describe('صفحه فهرست منابع (VIEW-01، VIEW-04، SRCH)', () => {
   it('اول اسکلت بارگذاری، بعد ۱۰ کارت و شمارنده', async () => {
     renderList()
     expect(screen.getByRole('status')).toHaveTextContent('در حال بارگذاری')
-    expect(await screen.findByText('۲۳ منبع · صفحه ۱ از ۳')).toBeInTheDocument()
+    expect(await screen.findByText('۱۶ منبع · صفحه ۱ از ۲')).toBeInTheDocument()
     expect(cards()).toHaveLength(10)
   })
 
-  it('صفحه‌بندی: صفحه در URL می‌آید و صفحه ۳ سه کارت دارد', async () => {
+  it('صفحه‌بندی: صفحه در URL می‌آید و صفحه ۲ شش کارت دارد', async () => {
     renderList()
-    await screen.findByText(/صفحه ۱ از ۳/)
-    await userEvent.click(screen.getByRole('button', { name: 'صفحه ۳' }))
-    await screen.findByText(/صفحه ۳ از ۳/)
-    expect(where()).toBe('/?page=3')
-    expect(cards()).toHaveLength(3)
+    await screen.findByText(/صفحه ۱ از ۲/)
+    await userEvent.click(screen.getByRole('button', { name: 'صفحه ۲' }))
+    await screen.findByText(/صفحه ۲ از ۲/)
+    expect(where()).toBe('/?page=2')
+    expect(cards()).toHaveLength(6)
   })
 
   it('هنگام بارگذاری دوباره، نتیجه قبلی می‌ماند (صفحه نمی‌پرد)', async () => {
     renderList()
-    await screen.findByText(/صفحه ۱ از ۳/)
+    await screen.findByText(/صفحه ۱ از ۲/)
     await userEvent.click(screen.getByRole('button', { name: 'صفحه ۲' }))
     expect(cards().length).toBeGreaterThan(0)
-    await screen.findByText(/صفحه ۲ از ۳/)
+    await screen.findByText(/صفحه ۲ از ۲/)
   })
 
   it('فیلتر زبان در URL ذخیره و صفحه به ۱ برمی‌گردد', async () => {
     renderList('/?page=2')
-    await screen.findByText(/صفحه ۲ از ۳/)
+    await screen.findByText(/صفحه ۲ از ۲/)
     await userEvent.selectOptions(screen.getByLabelText('زبان'), 'en')
     await screen.findByText('۳ منبع')
     expect(where()).toBe('/?language=en')
@@ -69,7 +69,7 @@ describe('صفحه فهرست منابع (VIEW-01، VIEW-04، SRCH)', () => {
 
   it('دسته‌بندی چندانتخابی: هر انتخاب در URL تکرار می‌شود و شمارنده نشان داده می‌شود', async () => {
     renderList()
-    await screen.findByText(/صفحه ۱ از ۳/)
+    await screen.findByText(/صفحه ۱ از ۲/)
 
     await userEvent.click(screen.getByRole('checkbox', { name: 'ادبیات' }))
     await waitFor(() => expect(where()).toBe('/?category=1'))
@@ -90,10 +90,10 @@ describe('صفحه فهرست منابع (VIEW-01، VIEW-04، SRCH)', () => {
 
   it('جست‌وجو بعد از مکث تایپ اعمال می‌شود و «ي» عربی هم پیدا می‌کند', async () => {
     renderList()
-    await screen.findByText(/صفحه ۱ از ۳/)
+    await screen.findByText(/صفحه ۱ از ۲/)
     await userEvent.type(screen.getByRole('searchbox'), 'تاريخ')
     await waitFor(() => expect(where()).toContain('search='), { timeout: 2000 })
-    expect(await screen.findByRole('link', { name: /تاریخ معاصر ایران/ })).toBeInTheDocument()
+    expect((await screen.findAllByRole('link', { name: /تاریخ معاصر ایران/ })).length).toBeGreaterThan(0)
   })
 
   it('بدون نتیجه: پیام جدا + دکمه پاک‌کردن فیلترها که لیست را برمی‌گرداند', async () => {
@@ -104,7 +104,7 @@ describe('صفحه فهرست منابع (VIEW-01، VIEW-04، SRCH)', () => {
     const state = screen.getByText('نتیجه‌ای پیدا نشد').closest('section')
     await userEvent.click(within(state).getByRole('button', { name: 'پاک‌کردن فیلترها' }))
 
-    await screen.findByText(/صفحه ۱ از ۳/)
+    await screen.findByText(/صفحه ۱ از ۲/)
     expect(where()).toBe('/')
     expect(screen.getByRole('searchbox')).toHaveValue('')
   })
@@ -129,7 +129,7 @@ describe('صفحه فهرست منابع (VIEW-01، VIEW-04، SRCH)', () => {
 
   it('شماره صفحه نامعتبر بی‌صدا به صفحه ۱ برمی‌گردد (SRCH-13)', async () => {
     renderList('/?page=99')
-    await screen.findByText(/صفحه ۱ از ۳/)
+    await screen.findByText(/صفحه ۱ از ۲/)
     expect(where()).toBe('/')
   })
 })

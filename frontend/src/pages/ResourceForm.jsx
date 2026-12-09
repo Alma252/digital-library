@@ -243,7 +243,7 @@ export default function ResourceForm() {
           onChange={handleFile}
           onCancel={handleFileCancel}
         />
-        <button type="submit" className="btn-submit" disabled={saving}>{saving ? 'در حال ذخیره…' : editing ? 'ذخیره تغییرات' : 'ثبت منبع'}</button>
+        <button type="submit" className="btn btn--primary btn--block" disabled={saving}>{saving ? 'در حال ذخیره…' : editing ? 'ذخیره تغییرات' : 'ثبت منبع'}</button>
       </form>
     </section>
   )
