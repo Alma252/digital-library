@@ -328,13 +328,14 @@ class Command(BaseCommand):
     def _seed_subscriptions(self, users, plans, admin):
         now = timezone.now()
         for username, plan_name, status, start_offset, days in SUBSCRIPTIONS:
-            user, plan = users[username], plans[plan_name]
-            if Subscription.objects.filter(user=user, plan=plan, status=status).exists():
-                continue
             start = now + timedelta(days=start_offset)
-            Subscription.objects.create(
-                user=user, plan=plan, status=status, created_by=admin,
-                start_date=start, end_date=start + timedelta(days=days),
+            Subscription.objects.update_or_create(
+                user=users[username], plan=plans[plan_name], status=status,
+                defaults=dict(
+                    created_by=admin,
+                    start_date=start,
+                    end_date=start + timedelta(days=days),
+                ),
             )
 
     def _seed_grants(self, users, resources, cats):
