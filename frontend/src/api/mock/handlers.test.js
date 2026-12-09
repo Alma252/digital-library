@@ -107,6 +107,18 @@ describe('mock: فهرست منابع (مطابق قرارداد)', () => {
     ).toBe(true)
   })
 
+  it('فیلتر وضعیت انتشار برای کارکنان', async () => {
+    await loginAs('librarian', 'lib12345')
+    const drafts = await mock.listResources({ status: 'draft', page_size: 50 })
+    expect(drafts.count).toBe(2)
+    expect(drafts.results.every((item) => item.status === 'draft')).toBe(true)
+
+    const archived = await mock.listResources({ status: 'archived', page_size: 50 })
+    expect(archived.count).toBe(1)
+    expect(archived.results.every((item) => item.status === 'archived')).toBe(true)
+    clearTokens()
+  })
+
   it('نتیجه خالی: count صفر و total_pages صفر (نه خطا)', async () => {
     const data = await mock.listResources({ search: 'zzzz' })
     expect(data).toMatchObject({ count: 0, total_pages: 0, results: [], next: null })

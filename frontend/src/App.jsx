@@ -1,6 +1,7 @@
-import { Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes } from "react-router-dom";
 import Layout from "./components/Layout";
 import ProtectedRoute from "./components/ProtectedRoute.jsx";
+import AdminResourceList from "./pages/AdminResourceList.jsx";
 import Login from "./pages/Login";
 import Register from "./pages/Register";
 import ResourceDetail from "./pages/ResourceDetail";
@@ -21,6 +22,11 @@ export default function App() {
 
         <Route element={<ProtectedRoute />}>
           <Route path="change-password" element={<ChangePassword />} />
+        </Route>
+
+        <Route element={<ProtectedRoute roles={['librarian', 'admin']} />}>
+          <Route path="panel" element={<Navigate to="/panel/resources" replace />} />
+          <Route path="panel/resources" element={<AdminResourceList />} />
         </Route>
       </Route>
     </Routes>

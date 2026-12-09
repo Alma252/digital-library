@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { faNumber } from '../utils/format.js'
-import { FILE_TYPE_LABELS, LANGUAGE_LABELS } from '../utils/labels.js'
+import { FILE_TYPE_LABELS, LANGUAGE_LABELS, STATUS_LABELS } from '../utils/labels.js'
 import './forms.css'
 import './resource-list.css'
 
@@ -8,7 +8,7 @@ import './resource-list.css'
  * نوار جست‌وجو و فیلتر. مقدارها از URL می‌آیند (values) و تغییرها با onChange به صفحه برمی‌گردند.
  * تغییر هر فیلتر صفحه را به ۱ برمی‌گرداند (page: '').
  */
-export default function ResourceFilters({ values, categories, hasFilters, onChange, onClear }) {
+export default function ResourceFilters({ values, categories, hasFilters, onChange, onClear, showStatus = false }) {
   const [searchText, setSearchText] = useState(values.search)
   const [syncedSearch, setSyncedSearch] = useState(values.search)
 
@@ -36,7 +36,7 @@ export default function ResourceFilters({ values, categories, hasFilters, onChan
   }
 
   return (
-    <div className="toolbar">
+    <div className={showStatus ? 'toolbar toolbar--admin' : 'toolbar'}>
       <form className="toolbar__search field" role="search" onSubmit={handleSubmit}>
                 <label className="field__label" htmlFor="filter-search">
           جست‌وجو بر اساس عنوان یا نام نویسنده
@@ -79,6 +79,27 @@ export default function ResourceFilters({ values, categories, hasFilters, onChan
           })}
         </fieldset>
       </details>
+
+      {showStatus && (
+        <div className="field">
+          <label className="field__label" htmlFor="filter-status">
+            وضعیت انتشار
+          </label>
+          <select
+            id="filter-status"
+            className="field__input"
+            value={values.status || ''}
+            onChange={(event) => onChange({ status: event.target.value, page: '' })}
+          >
+            <option value="">همه</option>
+            {Object.entries(STATUS_LABELS).map(([code, name]) => (
+              <option key={code} value={code}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
 
       <div className="field">
         <label className="field__label" htmlFor="filter-language">

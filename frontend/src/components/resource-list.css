@@ -26,6 +26,19 @@
   }
 }
 
+/* پنل مدیریت چهار فیلتر دارد؛ در عرض متوسط دو‌به‌دو و در عرض زیاد یک‌ردیفه می‌شود. */
+@media (min-width: 640px) and (max-width: 899px) {
+  .toolbar--admin {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 900px) {
+  .toolbar {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
 .toolbar .field {
   margin: 0;
 }

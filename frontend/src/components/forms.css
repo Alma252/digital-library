@@ -184,6 +184,7 @@
   padding: 0 var(--space-5);
   font: inherit;
   font-weight: 600;
+  text-decoration: none;
   border: 1px solid transparent;
   border-radius: var(--radius);
   cursor: pointer;
