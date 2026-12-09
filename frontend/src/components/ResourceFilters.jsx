@@ -1,6 +1,13 @@
 import { useEffect, useState } from 'react'
 import { faNumber } from '../utils/format.js'
-import { CALENDAR_LABELS, FILE_TYPE_LABELS, LANGUAGE_LABELS } from '../utils/labels.js'
+import {
+  ACCESS_POLICY_LABELS,
+  CALENDAR_LABELS,
+  EXTRACTION_STATUS_LABELS,
+  FILE_TYPE_LABELS,
+  LANGUAGE_LABELS,
+  STATUS_LABELS,
+} from '../utils/labels.js'
 import { ORDERING_VALUES } from '../utils/searchParams.js'
 import './forms.css'
 import './resource-list.css'
@@ -20,7 +27,7 @@ const ORDERING_LABELS = {
  * تغییر هر فیلتر صفحه را به ۱ برمی‌گرداند (page: '').
  * errors پیام‌های اعتبارسنجی پارامترها است (بخش ۷ قرارداد).
  */
-export default function ResourceFilters({ values, categories, hasFilters, errors = {}, onChange, onClear }) {
+export default function ResourceFilters({ values, categories, hasFilters, errors = {}, onChange, onClear, showStatus = false }) {
   const [searchText, setSearchText] = useState(values.search)
   const [syncedSearch, setSyncedSearch] = useState(values.search)
 
@@ -51,10 +58,12 @@ export default function ResourceFilters({ values, categories, hasFilters, errors
   const hasSearch = Boolean(values.search)
 
   return (
-    <div className="toolbar">
+    <div className={showStatus ? 'toolbar toolbar--admin' : 'toolbar'}>
       <form className="toolbar__search field" role="search" onSubmit={handleSubmit}>
         <label className="field__label" htmlFor="filter-search">
-          جست‌وجو در عنوان، نویسنده، ناشر، کلیدواژه و توضیحات
+          {showStatus
+            ? 'جست‌وجو بر اساس عنوان یا نام نویسنده'
+            : 'جست‌وجو در عنوان، نویسنده، ناشر، کلیدواژه و توضیحات'}
         </label>
         <input
           id="filter-search"
@@ -102,6 +111,69 @@ export default function ResourceFilters({ values, categories, hasFilters, errors
         </fieldset>
       </details>
 
+      {showStatus && (
+        <>
+          <div className="field">
+            <label className="field__label" htmlFor="filter-status">
+              وضعیت انتشار
+            </label>
+            <select
+              id="filter-status"
+              className="field__input"
+              value={values.status || ''}
+              onChange={(event) => onChange({ status: event.target.value, page: '' })}
+            >
+              <option value="">همه</option>
+              {Object.entries(STATUS_LABELS).map(([code, name]) => (
+                <option key={code} value={code}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="field">
+            <label className="field__label" htmlFor="filter-access-policy">
+              سیاست دسترسی
+            </label>
+            <select
+              id="filter-access-policy"
+              className="field__input"
+              value={values.access_policy || ''}
+              onChange={(event) => onChange({ access_policy: event.target.value, page: '' })}
+            >
+              <option value="">همه</option>
+              {Object.entries(ACCESS_POLICY_LABELS)
+                .filter(([code]) => code !== 'members')
+                .map(([code, name]) => (
+                  <option key={code} value={code}>
+                    {name}
+                  </option>
+                ))}
+            </select>
+          </div>
+
+          <div className="field">
+            <label className="field__label" htmlFor="filter-extraction">
+              وضعیت استخراج
+            </label>
+            <select
+              id="filter-extraction"
+              className="field__input"
+              value={values.extraction || ''}
+              onChange={(event) => onChange({ extraction: event.target.value, page: '' })}
+            >
+              <option value="">همه</option>
+              {Object.entries(EXTRACTION_STATUS_LABELS).map(([code, name]) => (
+                <option key={code} value={code}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </div>
+        </>
+      )}
+
       <div className="field">
         <label className="field__label" htmlFor="filter-language">
           زبان
@@ -140,6 +212,7 @@ export default function ResourceFilters({ values, categories, hasFilters, errors
         </select>
       </div>
 
+      {!showStatus && (
       <details className="advanced">
         <summary className="link-button advanced__summary">جست‌وجوی پیشرفته</summary>
         <div className="advanced__grid">
@@ -251,6 +324,7 @@ export default function ResourceFilters({ values, categories, hasFilters, errors
           )}
         </div>
       </details>
+      )}
 
       {hasFilters && (
         <button type="button" className="link-button toolbar__clear" onClick={handleClear}>

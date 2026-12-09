@@ -574,6 +574,31 @@ export async function uploadResourceFile(id, file) {
   return { id: uploaded.id, original_name: name, file_type: type, size: uploaded.size, processing_status: 'ready' }
 }
 
+// POST /resources/{id}/files/{file_id}/extract/ ← 202؛ در حال پردازش ← 409
+export async function requestExtraction(resourceId, fileId) {
+  await delay()
+  const user = currentUser()
+  requireStaff(user)
+  const resource = findActiveResource(resourceId)
+  const file = (resource.files || []).find(
+    (item) => String(item.id) === String(fileId) && item.is_current !== false,
+  )
+  if (!file) {
+    throw apiError(404, { code: 'not_found', message: 'فایل پیدا نشد.' })
+  }
+  if ((file.extraction_status ?? 'pending') === 'processing') {
+    throw apiError(409, {
+      code: 'already_processing',
+      message: 'این فایل همین حالا در حال پردازش است.',
+    })
+  }
+  file.extraction_status = 'pending'
+  file.extraction_error = ''
+  file.extraction_started_at = null
+  file.extracted_at = null
+  return { id: file.id, extraction_status: 'pending' }
+}
+
 // ───────── احراز هویت ─────────
 
 // برای تست خطای 429: بعد از ۵ ورود اشتباه پشت‌سرهم با یک نام کاربری

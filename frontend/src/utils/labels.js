@@ -7,6 +7,26 @@ export const ACCESS_LABELS = { full: 'دسترسی کامل', partial: 'دستر
 export const STATUS_LABELS = { draft: 'پیش‌نویس', published: 'منتشرشده', archived: 'بایگانی‌شده' }
 export const SUBSCRIPTION_STATUS_LABELS = { active: 'فعال', expired: 'منقضی', cancelled: 'لغوشده' }
 
+export const ACCESS_POLICY_LABELS = {
+  public: 'عمومی',
+  registered: 'کاربران ثبت‌نام‌شده',
+  subscription: 'طرح اشتراک',
+  restricted: 'اختصاصی',
+  confidential: 'محرمانه',
+  // مقدار قدیمی داده‌ی نمونه تا وقتی mock به قرارداد ۱.۴ منتقل شود
+  members: 'کاربران ثبت‌نام‌شده',
+}
+
+// وضعیت استخراج متن (بخش ۶ قرارداد ۲.۰)
+export const EXTRACTION_STATUS_LABELS = {
+  pending: 'در صف',
+  processing: 'در حال پردازش',
+  done: 'انجام شد',
+  failed: 'ناموفق',
+  no_text: 'بدون متن',
+  no_file: 'بدون فایل',
+}
+
 // مجوز اختصاصی (بخش ۲ قرارداد ۲.۰)
 export const GRANT_OPERATION_LABELS = {
   view_info: 'دیدن اطلاعات',

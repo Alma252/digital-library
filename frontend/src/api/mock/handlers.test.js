@@ -1042,4 +1042,32 @@ describe('mock: فهرست منابع پنل', () => {
       clearTokens()
     }
   })
+
+  it('requeues a current file extraction and rejects a processing one', async () => {
+    const target = resources.find((item) => !item.is_deleted && item.files?.length)
+    const initialFiles = target.files.map((file) => ({ ...file }))
+    const file = target.files.find((item) => item.is_current !== false)
+
+    expect((await failure(() => mock.requestExtraction(target.id, file.id))).status).toBe(401)
+    await loginAs('librarian', 'lib12345')
+    try {
+      file.extraction_status = 'failed'
+      file.extraction_error = 'خطا'
+      expect(await mock.requestExtraction(target.id, file.id)).toEqual({
+        id: file.id,
+        extraction_status: 'pending',
+      })
+      expect(file).toMatchObject({ extraction_status: 'pending', extraction_error: '' })
+
+      file.extraction_status = 'processing'
+      expect(await failure(() => mock.requestExtraction(target.id, file.id))).toMatchObject({
+        status: 409,
+        code: 'already_processing',
+      })
+      expect((await failure(() => mock.requestExtraction(target.id, 999999))).status).toBe(404)
+    } finally {
+      target.files = initialFiles
+      clearTokens()
+    }
+  })
 })
