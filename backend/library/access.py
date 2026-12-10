@@ -160,3 +160,20 @@ def get_access_status(perms):
     if any(operations):
         return "partial"
     return "none"
+
+def operation_q(ctx, operation):
+    """Condition for an already visible resource, matching AccessContext.allows."""
+    if ctx.is_staff:
+        return Q(pk__isnull=False)
+    condition = Q(access_policy=P.PUBLIC)
+    if ctx.role is None:
+        return condition
+    condition |= Q(access_policy=P.REGISTERED)
+    for resource_id, category_id, grant_operation in ctx.grants:
+        if grant_operation == operation:
+            if resource_id is not None:
+                condition |= Q(pk=resource_id)
+            if category_id is not None:
+                condition |= Q(categories__id=category_id)
+    subscription = Q(pk__in=ctx.sub_resource_ids) | Q(categories__id__in=ctx.sub_category_ids)
+    return condition | (Q(access_policy=P.SUBSCRIPTION) & subscription)

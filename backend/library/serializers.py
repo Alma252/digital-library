@@ -40,6 +40,12 @@ class ResourceListSerializer(serializers.ModelSerializer):
             "access_policy",
         ]
 
+    def to_representation(self, resource):
+        data = super().to_representation(resource)
+        if getattr(resource, "metadata_match", False):
+            data["matched_in"] = ["metadata"]
+        return data
+
     def get_file_type(self, resource):
         return (
             FileVersion.objects

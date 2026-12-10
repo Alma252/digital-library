@@ -36,6 +36,67 @@ class ResourceSearchTests(APITestCase):
                 self.assertEqual(response.data["count"], 1)
                 self.assertEqual(response.data["results"][0]["id"], str(book.id))
 
+    def test_search_matches_metadata_and_respects_visibility_and_category(self):
+        category = Category.objects.create(name="پژوهش")
+        metadata = {
+            "publisher": "انتشارات آفتاب",
+            "keywords": "بوم‌شناسی، تالاب",
+            "description": "پژوهشی در زمین‌شناسی ایران",
+        }
+        book = Resource.objects.create(
+            title="کتاب نمونه",
+            status=Resource.Status.PUBLISHED,
+            access_policy=Resource.AccessPolicy.PUBLIC,
+            **metadata,
+        )
+        book.categories.add(category)
+
+        for title, status, policy, deleted in (
+            ("پیش‌نویس", Resource.Status.DRAFT, Resource.AccessPolicy.PUBLIC, False),
+            ("حذف‌شده", Resource.Status.PUBLISHED, Resource.AccessPolicy.PUBLIC, True),
+            ("محرمانه", Resource.Status.PUBLISHED, Resource.AccessPolicy.CONFIDENTIAL, False),
+        ):
+            hidden = Resource.objects.create(
+                title=title, status=status, access_policy=policy, is_deleted=deleted, **metadata
+            )
+            hidden.categories.add(category)
+
+        Resource.objects.create(
+            title="منبع دسته‌ای دیگر",
+            status=Resource.Status.PUBLISHED,
+            access_policy=Resource.AccessPolicy.PUBLIC,
+            **metadata,
+        )
+
+        for term in ("آفتاب", "تالاب", "زمین‌شناسی"):
+            with self.subTest(term=term):
+                response = self.client.get(
+                    reverse("resource-list"), {"search": term, "category": category.pk}
+                )
+
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.data["count"], 1)
+                self.assertEqual(response.data["results"][0]["id"], str(book.pk))
+
+    def test_metadata_search_normalizes_and_prefix_matches_each_term(self):
+        book = Resource.objects.create(
+            title="كتاب مي‌خواهم",
+            publisher="سال ۱۳۹۰",
+            calendar=Resource.Calendar.SHAMSI,
+            publication_year=1390,
+            status=Resource.Status.PUBLISHED,
+            access_policy=Resource.AccessPolicy.PUBLIC,
+        )
+        url = reverse("resource-list")
+        response = self.client.get(url, {"search": "کت میخوا 1390", "calendar": "shamsi", "year_from": 1389})
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["count"], 1)
+        self.assertEqual(response.data["results"][0]["id"], str(book.pk))
+        self.assertEqual(response.data["results"][0]["matched_in"], ["metadata"])
+        self.assertEqual(self.client.get(url, {"search": "ک"}).status_code, 400)
+
+
 class ResourceListTests(APITestCase):
     def test_category_filter_matches_either_category_without_duplicates(self):
         history = Category.objects.create(name="تاریخ")

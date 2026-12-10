@@ -1,6 +1,6 @@
 from django.db import transaction
 from django.utils import timezone
-from rest_framework import filters, mixins, status, viewsets
+from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.generics import get_object_or_404
 from rest_framework.pagination import PageNumberPagination
@@ -13,6 +13,7 @@ from rest_framework.response import Response
 from users.permissions import IsAdmin, IsLibrarianOrAdmin
 from .audit import log_action
 from .models import Resource
+from .resource_search import ResourceSearchThrottle, filter_resources
 from .serializers import ResourceListSerializer, ResourceDetailSerializer, ResourceWriteSerializer
 
 
@@ -51,8 +52,17 @@ class ResourcePagination(PageNumberPagination):
 class ResourceViewSet(mixins.ListModelMixin,mixins.RetrieveModelMixin,viewsets.GenericViewSet,):
     serializer_class = ResourceListSerializer
     pagination_class = ResourcePagination
-    filter_backends = [filters.SearchFilter]
-    search_fields = ["title", "authors__name"]
+    def get_throttles(self):
+        throttles = super().get_throttles()
+        if self.action == "list":
+            throttles.append(ResourceSearchThrottle())
+        return throttles
+
+    def filter_queryset(self, queryset):
+        queryset = super().filter_queryset(queryset)
+        if self.action == "list":
+            return filter_resources(queryset, self.request)
+        return queryset
 
     def get_queryset(self):
         queryset = Resource.objects.filter(is_deleted=False)
