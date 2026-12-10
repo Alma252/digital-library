@@ -99,7 +99,7 @@ export default function Register() {
           required
           ltr
         />
-        <button type="submit" className="btn-submit" disabled={submitting}>
+        <button type="submit" className="btn btn--primary btn--block" disabled={submitting}>
           {submitting ? 'در حال ایجاد حساب…' : 'ایجاد حساب'}
         </button>
       </form>

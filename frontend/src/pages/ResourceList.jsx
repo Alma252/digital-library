@@ -33,7 +33,7 @@ function ErrorState({ error, onRetry, isAuthenticated }) {
       tone="error"
       title={offline ? 'ارتباط با سرور برقرار نشد' : 'مشکلی در سرور پیش آمد'}
       action={
-        <button type="button" className="btn-submit btn-submit--inline" onClick={onRetry}>
+        <button type="button" className="btn btn--secondary btn--sm" onClick={onRetry}>
           تلاش دوباره
         </button>
       }
@@ -107,7 +107,7 @@ export default function ResourceList() {
       <StateMessage
         title="نتیجه‌ای پیدا نشد"
         action={
-          <button type="button" className="btn-submit btn-submit--inline" onClick={clearFilters}>
+          <button type="button" className="btn btn--secondary btn--sm" onClick={clearFilters}>
             پاک‌کردن فیلترها
           </button>
         }

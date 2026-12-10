@@ -26,20 +26,20 @@ export const authors = [
 const catById = (id) => categories.find((c) => c.id === id)
 const authorsByIds = (ids) => ids.map((id) => authors.find((a) => a.id === id))
 
-// access_policy: public = همه، members = فقط اعضای واردشده، restricted = فقط کتابدار/مدیر
+// access_policy (قرارداد ۱.۴): public، registered، subscription، restricted، confidential
 const base = [
   ['تاریخ معاصر ایران', [2], [1], 1395, 'shamsi', 'fa', 'pdf', 'public'],
   ['مبانی مهندسی نرم‌افزار', [3], [2, 3], 1400, 'shamsi', 'fa', 'pdf', 'public'],
   ['فلسفه علم برای همه', [4, 5], [4], 1398, 'shamsi', 'fa', 'epub', 'public'],
-  ['پایگاه داده‌ها: از صفر تا صد', [3], [3], 1401, 'shamsi', 'fa', 'pdf', 'members'],
+  ['پایگاه داده‌ها: از صفر تا صد', [3], [3], 1401, 'shamsi', 'fa', 'pdf', 'registered'],
   ['شعر و جامعه در قرن بیستم', [1], [5], 1392, 'shamsi', 'fa', 'epub', 'public'],
   ['Software Engineering Fundamentals', [3], [6], 2019, 'gregorian', 'en', 'pdf', 'public'],
-  ['ریاضیات گسسته', [5, 3], [2], 1399, 'shamsi', 'fa', 'pdf', 'members'],
+  ['ریاضیات گسسته', [5, 3], [2], 1399, 'shamsi', 'fa', 'pdf', 'subscription'],
   ['سفرنامه‌های دوره قاجار', [2], [1, 4], 1385, 'shamsi', 'fa', 'pdf', 'public'],
   ['Learning React Step by Step', [3], [6], 2022, 'gregorian', 'en', 'epub', 'public'],
   ['مقدمه‌ای بر منطق', [4], [5], 1394, 'shamsi', 'fa', 'pdf', 'restricted'],
   ['فیزیک عمومی ۱', [5], [3, 4], 1397, 'shamsi', 'fa', 'pdf', 'public'],
-  ['نقد ادبی معاصر', [1], [1], 1396, 'shamsi', 'fa', 'epub', 'members'],
+  ['نقد ادبی معاصر', [1], [1], 1396, 'shamsi', 'fa', 'epub', 'confidential'],
   ['شبکه‌های کامپیوتری', [3], [2], 1402, 'shamsi', 'fa', 'pdf', 'public'],
 ]
 

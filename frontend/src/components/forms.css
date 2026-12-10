@@ -136,39 +136,7 @@
   border-color: #2e7d32;
 }
 
-.btn-submit {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  min-height: 44px;
-  margin-block-start: 8px;
-  padding: 0 20px;
-  font: inherit;
-  font-weight: 600;
-  color: var(--on-primary, #fff);
-  background: var(--primary, #2f4a8a);
-  border: 0;
-  border-radius: var(--radius, 10px);
-  cursor: pointer;
-  transition: background-color 150ms ease-out, transform 100ms ease-out;
-}
-
-.btn-submit:hover:not(:disabled) {
-  background: var(--primary-hover, #243a70);
-}
-
-.btn-submit:active:not(:disabled) {
-  transform: scale(0.97);
-}
-
-.btn-submit:disabled {
-  opacity: 0.65;
-  cursor: progress;
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .btn-submit,
   .field__input {
     transition: none;
   }

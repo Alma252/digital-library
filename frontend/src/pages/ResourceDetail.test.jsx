@@ -47,12 +47,14 @@ describe('صفحه جزئیات منبع', () => {
     expect(screen.getByRole('status')).toHaveTextContent('API فایل')
   })
 
-  it('منبع محدود برای ناشناس: دکمه غیرفعال با متن «مجاز نیست» و لینک ورود', async () => {
-    renderDetail(id(10))
+  it('منبع اشتراکی برای کاربر واردشده: دکمه غیرفعال با متن «مجاز نیست»', async () => {
+    const { access, refresh } = await login({ username: 'user', password: 'user1234' })
+    setTokens({ access, refresh })
+    renderDetail(id(7))
     await screen.findByRole('heading', { level: 1 })
     expect(screen.getByRole('button', { name: 'دانلود' })).toBeDisabled()
     expect(screen.getAllByText('مجاز نیست').length).toBeGreaterThan(0)
-    expect(screen.getByRole('link', { name: 'وارد شوید' })).toBeInTheDocument()
+    expect(screen.getByText(/مجوز مطالعه یا دانلود این منبع را ندارد/)).toBeInTheDocument()
   })
 
   it('منبع پیش‌نویس برای ناشناس: پیام «منبع پیدا نشد»', async () => {

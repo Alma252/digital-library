@@ -49,7 +49,7 @@ function ErrorState({ error, onRetry, isAuthenticated, backLink }) {
       tone="error"
       title={offline ? 'ارتباط با سرور برقرار نشد' : 'مشکلی در سرور پیش آمد'}
       action={
-        <button type="button" className="btn-submit btn-submit--inline" onClick={onRetry}>
+        <button type="button" className="btn btn--secondary btn--sm" onClick={onRetry}>
           تلاش دوباره
         </button>
       }

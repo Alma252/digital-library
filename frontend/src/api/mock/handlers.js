@@ -25,10 +25,24 @@ function currentUser() {
 
 const isStaff = (user) => user?.role === 'admin' || user?.role === 'librarian'
 
+// mock طرح اشتراک و مجوز اختصاصی ندارد؛ پس subscription برای کاربر واردشده دیده می‌شود
+// ولی دسترسی خواندن/دانلود ندارد و restricted/confidential فقط برای کتابدار/مدیر دیده می‌شود.
+function canSee(resource, user) {
+  if (resource.is_deleted) return false
+  if (isStaff(user)) return true
+  if (resource.status !== 'published') return false
+  const policy = resource.access_policy
+  if (policy === 'public') return true
+  if (policy === 'registered' || policy === 'subscription') return Boolean(user)
+  return false
+}
+
 function accessStatus(resource, user) {
-  if (resource.access_policy === 'public') return 'full'
-  if (resource.access_policy === 'members') return user ? 'full' : 'partial'
-  return isStaff(user) ? 'full' : 'none'
+  if (isStaff(user)) return 'full'
+  const policy = resource.access_policy
+  if (policy === 'public') return 'full'
+  if (policy === 'registered') return user ? 'full' : 'none'
+  return 'none'
 }
 
 function permissionsFor(status) {
@@ -86,8 +100,7 @@ export async function listResources(params = {}) {
   const wantedCategories = [].concat(params.category ?? []).filter((id) => id !== '').map(String)
 
   const filtered = resources.filter((r) => {
-    if (r.is_deleted) return false
-    if (!isStaff(user) && r.status !== 'published') return false
+    if (!canSee(r, user)) return false
     if (wantedCategories.length > 0 && !r.categories.some((c) => wantedCategories.includes(String(c.id)))) return false
     if (params.language && r.language !== params.language) return false
     if (params.file_type && r.file_type !== params.file_type) return false
@@ -137,7 +150,7 @@ export async function getResource(id) {
 
   const user = currentUser()
   const resource = resources.find((r) => r.id === id)
-  if (!resource || resource.is_deleted || (!isStaff(user) && resource.status !== 'published')) {
+  if (!resource || !canSee(resource, user)) {
     throw apiError(404, { code: 'not_found', message: 'منبع پیدا نشد.' })
   }
   return toDetail(resource, user)
@@ -177,7 +190,7 @@ export async function publishResource(id) {
   )) {
     errors.file = ['برای انتشار، یک فایل جاری لازم است.']
   }
-  if (!['public', 'members', 'restricted'].includes(resource.access_policy)) {
+  if (!['public', 'registered', 'subscription', 'restricted', 'confidential'].includes(resource.access_policy)) {
     errors.access_policy = ['سیاست دسترسی معتبر الزامی است.']
   }
   if (Object.keys(errors).length) {

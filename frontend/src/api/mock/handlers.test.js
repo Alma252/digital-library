@@ -22,7 +22,7 @@ async function loginAs(username, password) {
 describe('mock: فهرست منابع (مطابق قرارداد)', () => {
   it('شکل پاسخ: صفحه‌بندی و فیلدهای هر آیتم', async () => {
     const data = await mock.listResources({})
-    expect(data).toMatchObject({ page: 1, page_size: 10, total_pages: 3, previous: null })
+    expect(data).toMatchObject({ page: 1, page_size: 10, total_pages: 2, previous: null })
     expect(data.next).toContain('page=2')
     expect(data.results).toHaveLength(10)
     expect(Object.keys(data.results[0]).sort()).toEqual(
@@ -37,10 +37,11 @@ describe('mock: فهرست منابع (مطابق قرارداد)', () => {
     expect(results.some((item) => item.categories.length > 1)).toBe(true)
   })
 
-  it('کاربر ناشناس فقط منتشرشده‌ها را می‌بیند (۲۳ از ۲۶)', async () => {
+  it('کاربر ناشناس فقط منابع عمومی منتشرشده را می‌بیند (۱۶ از ۲۶)', async () => {
     const data = await mock.listResources({})
-    expect(data.count).toBe(23)
+    expect(data.count).toBe(16)
     expect(data.results.every((item) => item.status === 'published')).toBe(true)
+    expect(data.results.every((item) => ['public'].includes(item.access_policy))).toBe(true)
   })
 
   it('کتابدار همه ۲۶ منبع را می‌بیند', async () => {
@@ -49,11 +50,11 @@ describe('mock: فهرست منابع (مطابق قرارداد)', () => {
     clearTokens()
   })
 
-  it('صفحه آخر ۳ آیتم دارد و next خالی است', async () => {
-    const data = await mock.listResources({ page: 3 })
-    expect(data.results).toHaveLength(3)
+  it('صفحه آخر ۶ آیتم دارد و next خالی است', async () => {
+    const data = await mock.listResources({ page: 2 })
+    expect(data.results).toHaveLength(6)
     expect(data.next).toBeNull()
-    expect(data.previous).toContain('page=2')
+    expect(data.previous).toContain('page=1')
   })
 
   it('صفحه فراتر از آخر: 404 (SRCH-13)', async () => {
@@ -125,18 +126,31 @@ describe('mock: فهرست منابع (مطابق قرارداد)', () => {
 })
 
 describe('mock: وضعیت دسترسی (SRCH-12، ACL)', () => {
-  it('ناشناس: members ← partial، restricted ← none، public ← full', async () => {
+  it('ناشناس: فقط منابع عمومی را با دسترسی کامل می‌بیند', async () => {
     const { results } = await mock.listResources({ page_size: 50 })
     const status = (policy) => new Set(results.filter((item) => item.access_policy === policy).map((item) => item.access_status))
     expect(status('public')).toEqual(new Set(['full']))
-    expect(status('members')).toEqual(new Set(['partial']))
-    expect(status('restricted')).toEqual(new Set(['none']))
+    expect(status('registered')).toEqual(new Set())
+    expect(status('subscription')).toEqual(new Set())
+    expect(status('restricted')).toEqual(new Set())
+    expect(status('confidential')).toEqual(new Set())
   })
 
-  it('کاربر واردشده به منابع members دسترسی کامل دارد', async () => {
+  it('کاربر واردشده: registered ← full و subscription ← none (طرح اشتراک در mock نیست)', async () => {
     await loginAs('user', 'user1234')
     const { results } = await mock.listResources({ page_size: 50 })
-    expect(results.filter((item) => item.access_policy === 'members').every((item) => item.access_status === 'full')).toBe(true)
+    const status = (policy) => new Set(results.filter((item) => item.access_policy === policy).map((item) => item.access_status))
+    expect(status('registered')).toEqual(new Set(['full']))
+    expect(status('subscription')).toEqual(new Set(['none']))
+    expect(status('restricted')).toEqual(new Set())
+    expect(status('confidential')).toEqual(new Set())
+    clearTokens()
+  })
+
+  it('کتابدار به همه سیاست‌ها دسترسی کامل دارد', async () => {
+    await loginAs('librarian', 'lib12345')
+    const { results } = await mock.listResources({ page_size: 50 })
+    expect(results.every((item) => item.access_status === 'full')).toBe(true)
     clearTokens()
   })
 })
@@ -157,6 +171,21 @@ describe('mock: جزئیات منبع', () => {
 
   it('شناسه ناموجود 404 است', async () => {
     expect((await failure(() => mock.getResource('nope'))).status).toBe(404)
+  })
+
+  it('منبع restricted/confidential برای کاربر عادی 404 است', async () => {
+    await loginAs('user', 'user1234')
+    expect((await failure(() => mock.getResource('00000000-0000-4000-8000-000000000010'))).status).toBe(404)
+    expect((await failure(() => mock.getResource('00000000-0000-4000-8000-000000000012'))).status).toBe(404)
+    clearTokens()
+  })
+
+  it('منبع subscription برای کاربر عادی دیده می‌شود ولی read/download ندارد', async () => {
+    await loginAs('user', 'user1234')
+    const detail = await mock.getResource('00000000-0000-4000-8000-000000000007')
+    expect(detail.access_status).toBe('none')
+    expect(detail.permissions).toEqual({ preview: false, read: false, download: false })
+    clearTokens()
   })
 })
 

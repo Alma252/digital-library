@@ -120,7 +120,7 @@ export default function ChangePassword() {
           ltr
         />
 
-        <button type="submit" className="btn-submit" disabled={submitting}>
+        <button type="submit" className="btn btn--primary btn--block" disabled={submitting}>
           {submitting ? 'در حال تغییر رمز…' : 'تغییر رمز عبور'}
         </button>
       </form>
