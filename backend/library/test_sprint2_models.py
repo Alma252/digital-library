@@ -1,7 +1,8 @@
 from datetime import timedelta
 
-from django.db import IntegrityError, transaction
-from django.test import SimpleTestCase, TestCase
+from django.db import IntegrityError, connection, transaction
+from django.db.migrations.executor import MigrationExecutor
+from django.test import SimpleTestCase, TestCase, TransactionTestCase
 from django.utils import timezone
 
 from users.models import User
@@ -98,3 +99,81 @@ class Sprint2ModelTests(TestCase):
         self.assertIsNone(self.resource.search_vector)
         self.resource.tags.add(Tag.objects.create(name="آموزشی"))
         self.assertEqual(self.resource.tags.count(), 1)
+
+
+class SubscriptionDedupeMigrationTests(TransactionTestCase):
+    """ارتقای 0003 به 0004 با چند اشتراک فعال تکراری نباید شکست بخورد."""
+
+    migrate_from = [("library", "0003_activitylog_plan_subscription_accessgrant_and_more")]
+    migrate_to = [("library", "0004_filetext_subscriptionoperation_tag_usageevent_and_more")]
+
+    def setUp(self):
+        super().setUp()
+        executor = MigrationExecutor(connection)
+        executor.migrate(self.migrate_from)
+        old_apps = executor.loader.project_state(self.migrate_from).apps
+        User = old_apps.get_model("users", "User")
+        Plan = old_apps.get_model("library", "Plan")
+        Subscription = old_apps.get_model("library", "Subscription")
+
+        self.user_id = User.objects.create(username="u1", email="u1@example.com").pk
+        other_user_id = User.objects.create(username="u2", email="u2@example.com").pk
+        self.plan_id = Plan.objects.create(name="ماهانه", duration_days=30).pk
+        other_plan_id = Plan.objects.create(name="سالانه", duration_days=365).pk
+        self.now = timezone.now()
+
+        def make(user_id, plan_id, days, status="active"):
+            return Subscription.objects.create(
+                user_id=user_id, plan_id=plan_id, status=status,
+                start_date=self.now, end_date=self.now + timedelta(days=days),
+            ).pk
+
+        self.short_ids = [
+            make(self.user_id, self.plan_id, 10),
+            make(self.user_id, self.plan_id, 30),
+        ]
+        self.longest_id = make(self.user_id, self.plan_id, 60)
+        # end_date برابر با رکورد قبلی؛ جدیدتر است، پس همین فعال می‌ماند
+        self.newest_id = make(self.user_id, self.plan_id, 60)
+        self.cancelled_id = make(self.user_id, self.plan_id, 5, status="cancelled")
+        self.other_user_id = make(other_user_id, self.plan_id, 20)
+        self.other_plan_id = make(self.user_id, other_plan_id, 20)
+
+        executor = MigrationExecutor(connection)
+        executor.migrate(self.migrate_to)
+        self.apps = executor.loader.project_state(self.migrate_to).apps
+
+    def tearDown(self):
+        executor = MigrationExecutor(connection)
+        executor.loader.build_graph()
+        executor.migrate(executor.loader.graph.leaf_nodes())
+        super().tearDown()
+
+    def test_duplicate_active_subscriptions_are_resolved_before_constraint(self):
+        Subscription = self.apps.get_model("library", "Subscription")
+        ActivityLog = self.apps.get_model("library", "ActivityLog")
+
+        active = Subscription.objects.filter(
+            status="active", user_id=self.user_id, plan_id=self.plan_id)
+        self.assertEqual(active.count(), 1)
+        self.assertEqual(active.get().pk, self.newest_id)
+
+        # هیچ رکوردی حذف نشده و سابقه کامل است
+        self.assertEqual(
+            Subscription.objects.filter(user_id=self.user_id, plan_id=self.plan_id).count(), 5)
+        for pk in self.short_ids + [self.longest_id]:
+            self.assertEqual(Subscription.objects.get(pk=pk).status, "expired")
+        self.assertEqual(Subscription.objects.get(pk=self.cancelled_id).status, "cancelled")
+
+        # گروه‌های دیگر دست نخورده‌اند
+        self.assertEqual(Subscription.objects.get(pk=self.other_user_id).status, "active")
+        self.assertEqual(Subscription.objects.get(pk=self.other_plan_id).status, "active")
+
+        changes = ActivityLog.objects.filter(action="subscription.dedupe_active")
+        self.assertEqual(changes.count(), 3)
+
+        # محدودیت جدید اعمال شده است
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            Subscription.objects.create(
+                user_id=self.user_id, plan_id=self.plan_id, status="active",
+                start_date=self.now, end_date=self.now + timedelta(days=1))

@@ -8,6 +8,43 @@ from django.conf import settings
 from django.db import migrations, models
 
 
+def resolve_duplicate_active_subscriptions(apps, schema_editor):
+    """پاک‌سازی اشتراک‌های فعال تکراری قبل از افزودن محدودیت یکتایی.
+
+    قاعده: در هر جفت (کاربر، طرح) رکوردی که دیرترین end_date را دارد فعال
+    می‌ماند؛ در صورت تساوی، جدیدترین created_at و سپس بزرگ‌ترین id. بقیه
+    رکوردها حذف نمی‌شوند و فقط status آن‌ها به expired تغییر می‌کند تا سابقه
+    اشتراک حفظ شود. هر تغییر در ActivityLog ثبت می‌شود.
+    """
+    Subscription = apps.get_model("library", "Subscription")
+    ActivityLog = apps.get_model("library", "ActivityLog")
+
+    active = Subscription.objects.filter(status="active").order_by(
+        "user_id", "plan_id", "-end_date", "-created_at", "-pk"
+    )
+
+    kept_by_group = {}
+    for subscription in active.iterator():
+        group = (subscription.user_id, subscription.plan_id)
+        kept = kept_by_group.get(group)
+        if kept is None:
+            kept_by_group[group] = subscription
+            continue
+        subscription.status = "expired"
+        subscription.save(update_fields=["status"])
+        ActivityLog.objects.create(
+            action="subscription.dedupe_active",
+            target_type="subscription",
+            target_id=str(subscription.pk),
+            result="success",
+            note=(
+                f"active duplicate of subscription {kept.pk} "
+                f"(user {subscription.user_id}, plan {subscription.plan_id}); "
+                f"status set to expired, end_date {subscription.end_date.isoformat()}"
+            ),
+        )
+
+
 class Migration(migrations.Migration):
 
     dependencies = [
@@ -83,6 +120,10 @@ class Migration(migrations.Migration):
             model_name='resource',
             name='search_vector',
             field=django.contrib.postgres.search.SearchVectorField(null=True),
+        ),
+        migrations.RunPython(
+            resolve_duplicate_active_subscriptions,
+            reverse_code=migrations.RunPython.noop,
         ),
         migrations.AddConstraint(
             model_name='subscription',
