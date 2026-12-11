@@ -4,22 +4,20 @@
   align-items: start;
 }
 
-@media (min-width: 900px) {
-  .dash {
-    grid-template-columns: 240px minmax(0, 1fr);
-  }
-
-  .dash-menu {
-    position: sticky;
-    inset-block-start: calc(var(--header-h) + var(--space-4));
-  }
-}
-
 .dash-menu {
   padding: var(--space-3);
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
+  /* در عرض کم ناحیه گرید به اندازه خود منو است، پس sticky اثری ندارد. */
+  position: sticky;
+  inset-block-start: calc(var(--header-h) + var(--space-4));
+}
+
+@media (min-width: 900px) {
+  .dash {
+    grid-template-columns: 240px minmax(0, 1fr);
+  }
 }
 
 .dash-menu__section + .dash-menu__section {

@@ -24,7 +24,7 @@ describe('منوی نقش‌ها (F1)', () => {
 
     expect(screen.queryByRole('link', { name: 'ثبت منبع' })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'کاربران و نقش‌ها' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: 'لاگ عملیات' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'سابقه عملیات' })).not.toBeInTheDocument()
   })
 
   it('کتابدار «ثبت منبع» را می‌بیند ولی بخش‌های مدیر را نه', () => {
@@ -39,7 +39,7 @@ describe('منوی نقش‌ها (F1)', () => {
 
     expect(screen.getByRole('link', { name: 'ثبت منبع' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'کاربران و نقش‌ها' })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'لاگ عملیات' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'سابقه عملیات' })).toBeInTheDocument()
   })
 
   it('صفحه جاری با aria-current مشخص می‌شود', () => {

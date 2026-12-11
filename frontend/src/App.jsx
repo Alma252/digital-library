@@ -16,6 +16,7 @@ export default function App() {
     <Routes>
       <Route element={<Layout />}>
         <Route index element={<ResourceList />} />
+        {/* F1: منو فقط تجربه کاربری است. محافظت این مسیر به تسک بعدی موکول شد. */}
         <Route path="resources/new" element={<ResourceForm />} />
         <Route path="resources/:id/edit" element={<ResourceForm />} />
         <Route path="resources/:id" element={<ResourceDetail />} />
@@ -28,7 +29,7 @@ export default function App() {
             <Route index element={<Dashboard />} />
             <Route element={<ProtectedRoute roles={["admin"]} />}>
               <Route path="users" element={<ComingSoon title="کاربران و نقش‌ها" />} />
-              <Route path="activity" element={<ComingSoon title="لاگ عملیات" />} />
+              <Route path="activity" element={<ComingSoon title="سابقه عملیات" />} />
             </Route>
           </Route>
         </Route>
