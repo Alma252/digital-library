@@ -26,7 +26,10 @@ export const MENU_SECTIONS = [
   {
     id: 'account',
     title: 'حساب من',
-    items: [{ to: '/change-password', label: 'تغییر رمز', description: 'به‌روزرسانی رمز عبور حساب', access: ANYONE }],
+    items: [
+      { to: '/dashboard/account', label: 'حساب و اشتراک', description: 'مشخصات حساب و اشتراک‌های شما', access: ANYONE },
+      { to: '/change-password', label: 'تغییر رمز', description: 'به‌روزرسانی رمز عبور حساب', access: ANYONE },
+    ],
   },
 ]
 

@@ -280,6 +280,61 @@ describe('mock: چرخه عمر منبع', () => {
   })
 })
 
+describe('mock: جست‌وجوی پیشرفته و حساب (F2/F3)', () => {
+  it('in_text متن استخراج‌شده را هم می‌گردد و matched_in می‌دهد', async () => {
+    expect((await mock.listResources({ search: 'شناخت' })).count).toBe(0)
+
+    const data = await mock.listResources({ search: 'شناخت', in_text: 'true' })
+    expect(data.count).toBe(1)
+    expect(data.results[0].matched_in).toEqual(['text'])
+  })
+
+  it('بدون in_text فیلد matched_in در آیتم‌ها نیست', async () => {
+    const { results } = await mock.listResources({})
+    expect(results.every((item) => !('matched_in' in item))).toBe(true)
+  })
+
+  it('جست‌وجو در ناشر و توضیحات هم انجام می‌شود (فراداده)', async () => {
+    const data = await mock.listResources({ search: 'انتشارات' })
+    expect(data.count).toBeGreaterThan(0)
+    expect(data.results[0].matched_in).toEqual(['metadata'])
+  })
+
+  it('accessible فقط منابعی را می‌دهد که کاربر مجوز خواندن دارد', async () => {
+    await loginAs('user', 'user1234')
+    const all = await mock.listResources({ page_size: 50 })
+    const accessible = await mock.listResources({ accessible: 'true', page_size: 50 })
+    expect(accessible.count).toBeLessThan(all.count)
+    expect(accessible.results.every((item) => item.access_status !== 'none')).toBe(true)
+    clearTokens()
+  })
+
+  it('بازه سال فقط منابع همان تقویم را می‌دهد', async () => {
+    const data = await mock.listResources({ calendar: 'shamsi', year_from: 1400, year_to: 1402, page_size: 50 })
+    expect(data.results.length).toBeGreaterThan(0)
+    expect(
+      data.results.every(
+        (item) => item.calendar === 'shamsi' && item.publication_year >= 1400 && item.publication_year <= 1402,
+      ),
+    ).toBe(true)
+  })
+
+  it('ترتیب عنوان الفبایی است', async () => {
+    const data = await mock.listResources({ ordering: 'title', page_size: 50 })
+    const titles = data.results.map((item) => item.title)
+    expect(titles).toEqual([...titles].sort((a, b) => a.localeCompare(b, 'fa')))
+  })
+
+  it('me اشتراک‌های کاربر را با وضعیت مؤثر و تازه‌ترین اول می‌دهد', async () => {
+    await loginAs('user', 'user1234')
+    const profile = await mock.me()
+    expect(profile.email).toBe('user@example.com')
+    expect(profile.subscriptions.map((item) => item.status)).toEqual(['active', 'expired'])
+    expect(profile.subscriptions[0]).toMatchObject({ plan: { id: 1, name: 'طرح ماهانه' } })
+    clearTokens()
+  })
+})
+
 describe('mock: احراز هویت', () => {
   it('ورود با فیلد خالی: خطای هر فیلد', async () => {
     const error = await failure(() => mock.login({}))

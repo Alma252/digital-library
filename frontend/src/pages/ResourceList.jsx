@@ -9,9 +9,8 @@ import StateMessage from '../components/StateMessage.jsx'
 import { useAuth } from '../context/useAuth.js'
 import useResourceList from '../hooks/useResourceList.js'
 import { faNumber } from '../utils/format.js'
+import { FILTER_KEYS, buildResourceParams } from '../utils/searchParams.js'
 import '../components/resource-list.css'
-
-const FILTER_KEYS = ['search', 'language', 'file_type']
 
 /** پیام مناسب هر نوع خطا. چهار حالت (بارگذاری، خطای سرور، بدون نتیجه، بدون مجوز) از هم جدا هستند. */
 function ErrorState({ error, onRetry, isAuthenticated }) {
@@ -56,9 +55,8 @@ export default function ResourceList() {
   }
   const hasFilters = FILTER_KEYS.some((key) => filters[key]) || filters.category.length > 0
 
-  const params = { page }
-  for (const key of FILTER_KEYS) if (filters[key]) params[key] = filters[key]
-  if (filters.category.length > 0) params.category = filters.category
+  // ساخت پارامترهای معتبر درخواست و پیام‌های خطای فیلترها (بخش ۷ قرارداد)
+  const { params, errors } = buildResourceParams(searchParams)
 
   const { status, data, error, reload } = useResourceList(params)
 
@@ -84,7 +82,11 @@ export default function ResourceList() {
   )
 
   const clearFilters = useCallback(() => {
-    update({ search: '', category: [], language: '', file_type: '', page: '' })
+    update({
+      ...Object.fromEntries(FILTER_KEYS.map((key) => [key, ''])),
+      category: [],
+      page: '',
+    })
   }, [update])
 
   // شماره صفحه نامعتبر (مثلاً ?page=99): بی‌صدا به صفحه ۱ برمی‌گردیم (SRCH-13)
@@ -140,6 +142,7 @@ export default function ResourceList() {
       <ResourceFilters
         values={filters}
         categories={categories}
+        errors={errors}
         hasFilters={hasFilters}
         onChange={update}
         onClear={clearFilters}

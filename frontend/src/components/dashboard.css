@@ -106,6 +106,102 @@
   color: var(--text-muted);
 }
 
+/* ───── صفحه حساب و اشتراک ───── */
+
+.account-card {
+  padding: var(--space-4);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.account-card + .account-card {
+  margin-block-start: var(--space-4);
+}
+
+.account-card h2 {
+  margin: 0 0 var(--space-3);
+  font-size: 1rem;
+  color: var(--text-muted);
+}
+
+.account-fields {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.account-fields dt {
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+.account-fields dd {
+  margin: 0;
+  font-weight: 600;
+}
+
+/* ایمیل لاتین است ولی هم‌راستا با بقیه‌ی مقدارها می‌ماند */
+.account-fields dd[dir='ltr'] {
+  text-align: right;
+}
+
+.account-actions {
+  margin: var(--space-3) 0 0;
+  font-size: var(--text-sm);
+}
+
+.account-empty {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.account-list {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.account-item {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.account-item__plan {
+  margin: 0;
+  font-weight: 600;
+}
+
+.account-item__dates {
+  margin: var(--space-1) 0 0;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+.account-status {
+  padding: 2px 10px;
+  font-size: var(--text-xs);
+  border: 1px solid currentColor;
+  border-radius: 999px;
+}
+
+.account-status--active {
+  color: var(--primary);
+}
+
+.account-status--expired,
+.account-status--cancelled {
+  color: var(--text-muted);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .dash-menu a,
   .dash-card {

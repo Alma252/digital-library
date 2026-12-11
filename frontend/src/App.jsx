@@ -10,6 +10,7 @@ import ResourceForm from "./pages/ResourceForm";
 import ChangePassword from "./pages/ChangePassword.jsx";
 import ComingSoon from "./pages/ComingSoon.jsx";
 import Dashboard from "./pages/Dashboard.jsx";
+import Account from "./pages/Account.jsx";
 
 export default function App() {
   return (
@@ -27,6 +28,7 @@ export default function App() {
           <Route path="change-password" element={<ChangePassword />} />
           <Route path="dashboard" element={<DashboardLayout />}>
             <Route index element={<Dashboard />} />
+            <Route path="account" element={<Account />} />
             <Route element={<ProtectedRoute roles={["admin"]} />}>
               <Route path="users" element={<ComingSoon title="کاربران و نقش‌ها" />} />
               <Route path="activity" element={<ComingSoon title="سابقه عملیات" />} />

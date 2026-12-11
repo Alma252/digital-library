@@ -6,7 +6,7 @@ import './resource-list.css'
 
 export default function ResourceCard({ resource }) {
   const location = useLocation()
-  const { id, title, authors, publication_year: year, calendar, language, categories, file_type: fileType, status, access_status: access } =
+  const { id, title, authors, publication_year: year, calendar, language, categories, file_type: fileType, status, access_status: access, matched_in: matchedIn } =
     resource
 
   return (
@@ -43,6 +43,7 @@ export default function ResourceCard({ resource }) {
           <li className="badge badge--status">بدون فایل</li>
         )}
         <li className={`badge badge--access-${access}`}>{label(ACCESS_LABELS, access)}</li>
+        {matchedIn?.includes('text') && <li className="badge badge--status">یافت‌شده در متن فایل</li>}
         {status !== 'published' && <li className="badge badge--status">{label(STATUS_LABELS, status)}</li>}
       </ul>
     </li>

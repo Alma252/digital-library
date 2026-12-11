@@ -4,7 +4,7 @@ import * as mock from './mock/handlers.js'
 
 const data = (request) => request.then((response) => response.data)
 
-// params: { page, page_size, search, category, language, file_type }
+// params: { page, page_size, search, in_text, category, language, file_type, calendar, year_from, year_to, accessible, ordering }
 export const listResources = (params) =>
   USE_MOCK ? mock.listResources(params) : data(client.get('/resources/', { params }))
 
