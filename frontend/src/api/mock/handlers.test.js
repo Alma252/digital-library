@@ -519,3 +519,76 @@ describe('mock: فهرست کاربران (بخش ۳ قرارداد ۲.۰)', () 
     clearTokens()
   })
 })
+
+describe('mock: ساخت و تغییر کاربر (بخش ۳ قرارداد ۲.۰)', () => {
+  it('ساخت: ۲۰۱ با فیلدهای قرارداد و بدون رمز', async () => {
+    await loginAs('admin', 'admin1234')
+    const created = await mock.createUser({
+      username: 'cataloger',
+      email: 'cataloger@example.com',
+      password: 'catalog123',
+      role: 'librarian',
+    })
+    expect(created).toMatchObject({ username: 'cataloger', role: 'librarian', is_active: true })
+    expect(Object.keys(created).sort()).toEqual(
+      ['date_joined', 'email', 'id', 'is_active', 'last_login', 'role', 'username'].sort(),
+    )
+    expect(created).not.toHaveProperty('password')
+    clearTokens()
+  })
+
+  it('ساخت مدیر و ورودی نامعتبر ← ۴۰۰', async () => {
+    await loginAs('admin', 'admin1234')
+    const asAdmin = await failure(() =>
+      mock.createUser({ username: 'boss', email: 'boss@example.com', password: 'password12', role: 'admin' }),
+    )
+    expect(asAdmin.status).toBe(400)
+    expect(asAdmin.fieldErrors.role).toBeTruthy()
+
+    const duplicate = await failure(() =>
+      mock.createUser({ username: 'librarian', email: 'other@example.com', password: 'password12', role: 'user' }),
+    )
+    expect(duplicate.fieldErrors.username).toBeTruthy()
+    clearTokens()
+  })
+
+  it('تغییر حساب خود مدیر و حساب superuser ← ۴۰۰', async () => {
+    await loginAs('admin', 'admin1234')
+
+    const self = await failure(() => mock.updateUser(1, { is_active: false }))
+    expect(self.status).toBe(400)
+    expect(self.formErrors.join(' ')).toContain('حساب خودتان')
+
+    const superuser = await failure(() => mock.updateUser(4, { role: 'librarian' }))
+    expect(superuser.status).toBe(400)
+    expect(superuser.formErrors.join(' ')).toContain('superuser')
+    clearTokens()
+  })
+
+  it('تغییر نقش و غیرفعال/فعال‌کردن: ۲۰۰ با همان شکل پاسخ', async () => {
+    await loginAs('admin', 'admin1234')
+
+    const demoted = await mock.updateUser(2, { role: 'user' })
+    expect(demoted).toMatchObject({ id: 2, role: 'user', is_active: true })
+
+    const inactive = await mock.updateUser(2, { is_active: false })
+    expect(inactive.is_active).toBe(false)
+
+    const listed = await mock.listUsers({ is_active: 'false' })
+    expect(listed.results.map((item) => item.username)).toContain('librarian')
+
+    const active = await mock.updateUser(2, { role: 'librarian', is_active: true })
+    expect(active).toMatchObject({ role: 'librarian', is_active: true })
+    clearTokens()
+  })
+
+  it('کاربر ناموجود ← ۴۰۴ و کتابدار ۴۰۳', async () => {
+    await loginAs('admin', 'admin1234')
+    expect((await failure(() => mock.updateUser(9999, { role: 'user' }))).status).toBe(404)
+    clearTokens()
+
+    await loginAs('librarian', 'lib12345')
+    expect((await failure(() => mock.createUser({ username: 'x', email: 'x@example.com', password: 'password12', role: 'user' }))).status).toBe(403)
+    clearTokens()
+  })
+})
