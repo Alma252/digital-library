@@ -45,3 +45,11 @@ class MeSerializer(serializers.ModelSerializer):
             .order_by("-created_at", "-id")[:10]
         )
         return MeSubscriptionSerializer(queryset, many=True).data
+
+
+class RegisterResponseSerializer(MeSerializer):
+    """پاسخ ثبت‌نام: طبق قرارداد فقط چهار فیلد، بدون subscriptions."""
+
+    class Meta(MeSerializer.Meta):
+        fields = ["id", "username", "email", "role"]
+        read_only_fields = ["id", "role"]

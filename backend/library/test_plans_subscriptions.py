@@ -234,12 +234,40 @@ class SubscriptionActivationTests(BillingTestBase):
         self.assertEqual(response.status_code, 400)
         self.assertIn("plan_id", response.data["errors"])
         self.assertEqual(Subscription.objects.count(), 0)
+        log = ActivityLog.objects.get(action="subscription.activate")
+        self.assertEqual(log.result, ActivityLog.Result.FAILURE)
+        self.assertIn("plan_id", log.note)
 
     def test_inactive_user_is_rejected(self):
         response = self.activate(user=self.inactive_user)
 
         self.assertEqual(response.status_code, 400)
         self.assertIn("user_id", response.data["errors"])
+        log = ActivityLog.objects.get(action="subscription.activate")
+        self.assertEqual(log.result, ActivityLog.Result.FAILURE)
+        self.assertIn("user_id", log.note)
+
+    def test_rejected_activation_logs_only_field_names(self):
+        response = self.client.post(
+            self.subscription_list,
+            {
+                "user_id": self.inactive_user.pk,
+                "plan_id": self.plan.pk,
+                "request_id": "not-a-uuid",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(set(response.data["errors"]), {"user_id", "request_id"})
+        log = ActivityLog.objects.get(action="subscription.activate")
+        self.assertEqual(log.result, ActivityLog.Result.FAILURE)
+        self.assertEqual(log.target_id, "")
+        self.assertIn("user_id", log.note)
+        self.assertIn("request_id", log.note)
+        self.assertNotIn("not-a-uuid", log.note)
+        self.assertNotIn(str(self.inactive_user.pk), log.note)
+        self.assertNotIn(str(self.plan.pk), log.note)
 
     def test_same_request_id_applies_only_once(self):
         request_id = uuid4()

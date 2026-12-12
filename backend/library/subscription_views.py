@@ -91,7 +91,17 @@ class SubscriptionViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
     def create(self, request, *args, **kwargs):
         """فعال‌سازی دستی اشتراک."""
         serializer = SubscriptionActivateSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
+        if not serializer.is_valid():
+            # فقط نام کلیدهای خطا ثبت می‌شود؛ هیچ مقدار ورودی در سابقه نمی‌رود.
+            log_action(
+                request.user,
+                "subscription.activate",
+                "subscription",
+                "",
+                success=False,
+                note="فیلدهای نامعتبر: " + ", ".join(serializer.errors.keys()),
+            )
+            raise ValidationError(serializer.errors)
         user = serializer.validated_data["user"]
         plan = serializer.validated_data["plan"]
         request_id = serializer.validated_data["request_id"]
