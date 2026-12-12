@@ -8,7 +8,13 @@ from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
 
-from .serializers import (ChangePasswordSerializer, LoginSerializer, MeSerializer, RegisterSerializer)
+from .serializers import (
+    ChangePasswordSerializer,
+    LoginSerializer,
+    MeSerializer,
+    RegisterResponseSerializer,
+    RegisterSerializer,
+)
 
 
 class RegisterView(APIView):
@@ -20,7 +26,7 @@ class RegisterView(APIView):
         s = RegisterSerializer(data=request.data)
         s.is_valid(raise_exception=True)
         user = s.save()
-        return Response(MeSerializer(user).data, status=status.HTTP_201_CREATED)
+        return Response(RegisterResponseSerializer(user).data, status=status.HTTP_201_CREATED)
 
 
 class LoginView(APIView):

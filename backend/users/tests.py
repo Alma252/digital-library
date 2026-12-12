@@ -51,6 +51,21 @@ class AuthTests(APITestCase):
         self.assertEqual(r.status_code, 200)
         self.assertEqual(r.data["user"]["role"], "admin")
 
+    def test_register_response_has_only_contract_fields(self):
+        r = self.client.post("/api/auth/register/", {
+            "username": "newuser", "email": "newuser@example.com",
+            "password": "Str0ng-Pass-123"})
+        self.assertEqual(r.status_code, 201)
+        self.assertEqual(set(r.data), {"id", "username", "email", "role"})
+
+    def test_me_still_returns_subscriptions(self):
+        ali = User.objects.get(username="ali")
+        self.client.credentials(
+            HTTP_AUTHORIZATION=f"Bearer {RefreshToken.for_user(ali).access_token}")
+        r = self.client.get("/api/auth/me/")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("subscriptions", r.data)
+
     def test_regular_user_role_is_unchanged_in_me(self):
         ali = User.objects.get(username="ali")
         self.client.credentials(
