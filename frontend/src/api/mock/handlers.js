@@ -1,6 +1,6 @@
 import { normalizeFa } from '../../utils/normalizeFa.js'
 import { getAccessToken } from '../tokens.js'
-import { authors, categories, resources, users } from './data.js'
+import { authors, categories, resources, subscriptions, users } from './data.js'
 
 // ───────── ابزارها ─────────
 
@@ -75,6 +75,47 @@ function toDetail(resource, user) {
 
 // ───────── منابع ─────────
 
+// برای جست‌وجو و مرتب‌سازی: فراداده و متن استخراج‌شده، هر دو نرمال‌شده (بخش ۷ و ۹ قرارداد)
+const metadataText = (resource) =>
+  normalizeFa(
+    [resource.title, ...resource.authors.map((a) => a.name), resource.publisher, resource.keywords, resource.description].join(' '),
+  )
+
+const textContent = (resource) => normalizeFa(resource.extracted_text || '')
+
+const byId = (a, b) => String(a.id).localeCompare(String(b.id))
+
+// امتیاز ساده‌ی مرتبط‌بودن: تعداد تکرار هر کلمه در فراداده و متن
+function relevanceScore(resource, words) {
+  const haystack = `${metadataText(resource)} ${textContent(resource)}`
+  return words.reduce((sum, word) => sum + (haystack.split(word).length - 1), 0)
+}
+
+function orderResources(list, ordering, words) {
+  const sorted = [...list]
+  switch (ordering) {
+    case 'title':
+      return sorted.sort((a, b) => a.title.localeCompare(b.title, 'fa') || byId(a, b))
+    case '-title':
+      return sorted.sort((a, b) => b.title.localeCompare(a.title, 'fa') || byId(a, b))
+    case 'publication_year':
+      return sorted.sort((a, b) => (a.publication_year || 0) - (b.publication_year || 0) || byId(a, b))
+    case '-publication_year':
+      return sorted.sort((a, b) => (b.publication_year || 0) - (a.publication_year || 0) || byId(a, b))
+    case 'created_at':
+      return sorted.sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)) || byId(a, b))
+    case 'relevance':
+      return sorted.sort(
+        (a, b) =>
+          relevanceScore(b, words) - relevanceScore(a, words) ||
+          String(b.created_at).localeCompare(String(a.created_at)) ||
+          byId(a, b),
+      )
+    default: // -created_at
+      return sorted.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)) || byId(a, b))
+  }
+}
+
 export async function listResources(params = {}) {
   await delay()
 
@@ -96,22 +137,44 @@ export async function listResources(params = {}) {
   const page = Math.max(1, Number(params.page) || 1)
   const pageSize = Math.min(50, Math.max(1, Number(params.page_size) || 10))
   const query = normalizeFa(params.search || '')
+  const words = query.split(' ').filter(Boolean)
+  const wantsText = params.in_text === 'true' || params.in_text === true
+  const onlyAccessible = params.accessible === 'true' || params.accessible === true
+  const calendar = params.calendar || ''
+  const yearFrom = params.year_from ? Number(params.year_from) : null
+  const yearTo = params.year_to ? Number(params.year_to) : null
   // category می‌تواند تکرار شود؛ منبعی برمی‌گردد که حداقل یکی از این دسته‌ها را داشته باشد (رابطه «یا»)
   const wantedCategories = [].concat(params.category ?? []).filter((id) => id !== '').map(String)
 
+  // قرارداد بخش ۷: همه کلمه‌ها باید در فراداده یا همه در متن باشند
+  const containsAll = (haystack) => words.every((word) => haystack.includes(word))
+  const matched = new Map()
+
   const filtered = resources.filter((r) => {
     if (!canSee(r, user)) return false
+    const access = accessStatus(r, user)
+    if (onlyAccessible && access === 'none') return false
     if (wantedCategories.length > 0 && !r.categories.some((c) => wantedCategories.includes(String(c.id)))) return false
     if (params.language && r.language !== params.language) return false
     if (params.file_type && r.file_type !== params.file_type) return false
-    if (query) {
-    const haystack = normalizeFa([r.title, ...r.authors.map((a) => a.name)].join(' '))
-      if (!haystack.includes(query)) return false
+    if (calendar && r.calendar !== calendar) return false
+    if (yearFrom !== null && (!calendar || r.calendar !== calendar || r.publication_year < yearFrom)) return false
+    if (yearTo !== null && (!calendar || r.calendar !== calendar || r.publication_year > yearTo)) return false
+    if (words.length > 0) {
+      const inMetadata = containsAll(metadataText(r))
+      // متن استخراج‌شده فقط برای منابعی بررسی می‌شود که کاربر مجوز خواندن دارد
+      const inText = wantsText && access !== 'none' && containsAll(textContent(r))
+      if (!inMetadata && !inText) return false
+      matched.set(r.id, [...(inMetadata ? ['metadata'] : []), ...(inText ? ['text'] : [])])
     }
     return true
   })
 
-  const count = filtered.length
+  // پیش‌فرض: با search بر اساس مرتبط‌بودن، بدون آن جدیدترین اول
+  const ordering = params.ordering || (words.length > 0 ? 'relevance' : '-created_at')
+  const sorted = orderResources(filtered, ordering, words)
+
+  const count = sorted.length
   const totalPages = Math.ceil(count / pageSize)
   if (page > 1 && page > totalPages) {
     throw apiError(404, { code: 'not_found', message: 'صفحه نامعتبر است.' })
@@ -135,7 +198,9 @@ export async function listResources(params = {}) {
     total_pages: totalPages,
     next: page < totalPages ? link(page + 1) : null,
     previous: page > 1 ? link(page - 1) : null,
-    results: filtered.slice(start, start + pageSize).map((r) => toListItem(r, user)),
+    results: sorted
+      .slice(start, start + pageSize)
+      .map((r) => ({ ...toListItem(r, user), ...(matched.has(r.id) ? { matched_in: matched.get(r.id) } : {}) })),
   }
 }
 
@@ -417,5 +482,18 @@ export async function me() {
   if (!user) {
     throw apiError(401, { code: 'unauthorized', message: 'برای ادامه باید وارد شوید.' })
   }
-  return { id: user.id, username: user.username, email: user.email, role: user.role }
+  // قرارداد بخش ۱: فقط اشتراک‌های خود کاربر، تازه‌ترین اول، حداکثر ۱۰، با وضعیت مؤثر
+  const mine = subscriptions
+    .filter((item) => item.user_id === user.id)
+    .map((item) => ({
+      id: item.id,
+      plan: item.plan,
+      status: item.status === 'cancelled' || new Date(item.end_date) <= new Date() ? (item.status === 'cancelled' ? 'cancelled' : 'expired') : 'active',
+      start_date: item.start_date,
+      end_date: item.end_date,
+    }))
+    .sort((a, b) => String(b.start_date).localeCompare(String(a.start_date)))
+    .slice(0, 10)
+
+  return { id: user.id, username: user.username, email: user.email, role: user.role, subscriptions: mine }
 }

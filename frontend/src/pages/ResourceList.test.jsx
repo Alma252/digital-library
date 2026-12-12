@@ -132,4 +132,32 @@ describe('صفحه فهرست منابع (VIEW-01، VIEW-04، SRCH)', () => {
     await screen.findByText(/صفحه ۱ از ۲/)
     expect(where()).toBe('/')
   })
+
+  it('جست‌وجوی یک‌نویسه‌ای پیام حداقل ۲ نویسه می‌دهد و فیلتر اعمال نمی‌شود', async () => {
+    renderList('/?search=ا')
+    expect(await screen.findByText(/حداقل ۲ نویسه/)).toBeInTheDocument()
+    expect(await screen.findByText(/صفحه ۱ از ۲/)).toBeInTheDocument()
+  })
+})
+
+describe('جست‌وجوی پیشرفته (F3)', () => {
+  it('جست‌وجو در متن فایل نتیجه را با برچسب «یافت‌شده در متن فایل» نشان می‌دهد', async () => {
+    renderList('/?search=شناخت&in_text=true')
+
+    expect(await screen.findByRole('link', { name: /فلسفه علم برای همه/ })).toBeInTheDocument()
+    expect(screen.getByText('یافت‌شده در متن فایل')).toBeInTheDocument()
+  })
+
+  it('همان جست‌وجو بدون in_text نتیجه‌ای ندارد', async () => {
+    renderList('/?search=شناخت')
+
+    expect(await screen.findByText('نتیجه‌ای پیدا نشد')).toBeInTheDocument()
+  })
+
+  it('فیلتر تقویم و بازه سال از URL اعمال می‌شود', async () => {
+    renderList('/?calendar=gregorian&year_from=2019&year_to=2019')
+
+    await screen.findByText('۱ منبع')
+    expect(where()).toBe('/?calendar=gregorian&year_from=2019&year_to=2019')
+  })
 })

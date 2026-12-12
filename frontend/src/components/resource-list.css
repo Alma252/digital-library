@@ -38,6 +38,59 @@
   justify-self: start;
 }
 
+/* ───── جست‌وجوی پیشرفته ───── */
+
+.advanced {
+  grid-column: 1 / -1;
+}
+
+.advanced__summary {
+  display: inline-block;
+  font-weight: 600;
+}
+
+.advanced__grid {
+  display: grid;
+  gap: 12px;
+  padding: 12px;
+  margin-block-start: 8px;
+  background: var(--surface-2, #f4f2ec);
+  border: 1px solid var(--border, #e4e2da);
+  border-radius: var(--radius, 10px);
+}
+
+@media (min-width: 640px) {
+  .advanced__grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-items: end;
+  }
+
+  .advanced__check,
+  .advanced__hint,
+  .advanced__error {
+    grid-column: 1 / -1;
+  }
+}
+
+.advanced__check {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-height: 44px;
+}
+
+.advanced__grid .field {
+  margin: 0;
+}
+
+.field__input--invalid {
+  border-color: var(--danger, #b3261e);
+}
+
+.field__input:disabled {
+  opacity: 0.55;
+}
+
 select.field__input {
   padding-inline-end: 8px;
 }

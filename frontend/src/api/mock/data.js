@@ -63,7 +63,7 @@ function build(index) {
     isbn: '',
     status,
     access_policy: policy,
-    files: [
+        files: [
       {
         id: n,
         original_name: `book-${n}.${fileType}`,
@@ -74,6 +74,8 @@ function build(index) {
       },
     ],
     file_type: fileType,
+    // فقط چند منبع متن استخراج‌شده دارند تا جست‌وجوی in_text قابل آزمایش باشد
+    extracted_text: n === 3 ? 'در این فصل نسبت فلسفه‌ی علم و شناخت بررسی می‌شود.' : '',
     created_at: '2026-11-20T10:30:00Z',
     updated_at: '2026-11-20T10:30:00Z',
   }
@@ -81,3 +83,32 @@ function build(index) {
 
 // ۲۶ منبع (۳ صفحه با page_size پیش‌فرض ۱۰)
 export const resources = Array.from({ length: 26 }, (_, i) => build(i))
+
+// اشتراک‌های نمونه برای صفحه‌ی «حساب و اشتراک» (قرارداد بخش ۱)
+// status ذخیره‌شده می‌ماند؛ وضعیت مؤثر در handlers محاسبه می‌شود.
+export const subscriptions = [
+  {
+    id: 7,
+    user_id: 3,
+    plan: { id: 1, name: 'طرح ماهانه' },
+    status: 'active',
+    start_date: '2026-11-21T00:00:00Z',
+    end_date: '2026-12-21T00:00:00Z',
+  },
+  {
+    id: 5,
+    user_id: 3,
+    plan: { id: 2, name: 'طرح سالانه' },
+    status: 'active',
+    start_date: '2025-01-01T00:00:00Z',
+    end_date: '2026-01-01T00:00:00Z',
+  },
+  {
+    id: 8,
+    user_id: 1,
+    plan: { id: 2, name: 'طرح سالانه' },
+    status: 'active',
+    start_date: '2026-06-01T00:00:00Z',
+    end_date: '2027-06-01T00:00:00Z',
+  },
+]
