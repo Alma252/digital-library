@@ -1,9 +1,9 @@
 // داده ساختگی. شکل همه چیز دقیقاً مطابق docs/api-contract.md (نسخه ۱.۲) است.
 
 export const users = [
-  { id: 1, username: 'admin', email: 'admin@example.com', password: 'admin1234', role: 'admin' },
-  { id: 2, username: 'librarian', email: 'librarian@example.com', password: 'lib12345', role: 'librarian' },
-  { id: 3, username: 'user', email: 'user@example.com', password: 'user1234', role: 'user' },
+  { id: 1, username: 'admin', email: 'admin@example.com', password: 'admin1234', role: 'admin', is_active: true, date_joined: '2026-09-01T08:00:00Z', last_login: '2026-12-10T08:00:00Z' },
+  { id: 2, username: 'librarian', email: 'librarian@example.com', password: 'lib12345', role: 'librarian', is_active: true, date_joined: '2026-09-05T08:00:00Z', last_login: '2026-12-08T08:00:00Z' },
+  { id: 3, username: 'user', email: 'user@example.com', password: 'user1234', role: 'user', is_active: true, date_joined: '2026-10-01T08:00:00Z', last_login: null },
 ]
 
 export const categories = [
@@ -86,6 +86,69 @@ export const resources = Array.from({ length: 26 }, (_, i) => build(i))
 
 // اشتراک‌های نمونه برای صفحه‌ی «حساب و اشتراک» (قرارداد بخش ۱)
 // status ذخیره‌شده می‌ماند؛ وضعیت مؤثر در handlers محاسبه می‌شود.
+// گروه‌ها فقط در پنل جنگو ساخته می‌شوند؛ endpoint مدیریت گروه نداریم (بخش ۲ قرارداد).
+export const groups = [{ id: 1, name: 'پژوهشگران' }]
+
+const resourceId = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+
+// مجوزهای اختصاصی نمونه (بخش ۲ قرارداد). شناسه‌ها تخت ذخیره می‌شوند و
+// handlers آن‌ها را به شکل grantee/target خوانا برمی‌گرداند، مثل بک‌اند.
+// now در زمان اجرا: 2026-12-12، پس مجوز ۵ منقضی و مجوز ۴ زمان‌بندی‌شده است.
+export const grants = [
+  {
+    id: 5,
+    user_id: 1,
+    group_id: null,
+    resource_id: null,
+    category_id: 5,
+    operation: 'download',
+    valid_from: null,
+    valid_until: '2026-11-01T00:00:00Z',
+    revoked_at: null,
+    granted_by: 1,
+    created_at: '2026-10-01T09:00:00Z',
+  },
+  {
+    id: 4,
+    user_id: null,
+    group_id: 1,
+    resource_id: null,
+    category_id: 4,
+    operation: 'read',
+    valid_from: '2027-06-01T00:00:00Z',
+    valid_until: null,
+    revoked_at: null,
+    granted_by: 1,
+    created_at: '2026-11-05T09:00:00Z',
+  },
+  {
+    id: 3,
+    user_id: 3,
+    group_id: null,
+    resource_id: resourceId(10),
+    category_id: null,
+    operation: 'read',
+    valid_from: null,
+    valid_until: '2027-01-30T00:00:00Z',
+    revoked_at: null,
+    granted_by: 1,
+    created_at: '2026-12-01T09:00:00Z',
+  },
+  {
+    id: 2,
+    user_id: 3,
+    group_id: null,
+    resource_id: resourceId(12),
+    category_id: null,
+    operation: 'view_info',
+    valid_from: null,
+    valid_until: null,
+    revoked_at: '2026-11-20T09:00:00Z',
+    granted_by: 1,
+    created_at: '2026-11-15T09:00:00Z',
+  },
+]
+
 export const subscriptions = [
   {
     id: 7,

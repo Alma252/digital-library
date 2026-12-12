@@ -202,6 +202,186 @@
   color: var(--text-muted);
 }
 
+/* ───── پنل مجوزهای اختصاصی ───── */
+
+.panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+  justify-content: space-between;
+  margin-block-end: var(--space-2);
+}
+
+.panel-head h1 {
+  margin: 0;
+}
+
+.panel-note {
+  margin: 0 0 var(--space-4);
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+.panel-card {
+  padding: var(--space-4);
+  margin-block-end: var(--space-4);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.panel-card h2 {
+  margin: 0 0 var(--space-3);
+  font-size: 1rem;
+  color: var(--text-muted);
+}
+
+.panel-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  padding: 0;
+  margin: 0 0 var(--space-4);
+  border: 0;
+}
+
+.panel-group legend {
+  padding: 0;
+  margin-block-end: var(--space-2);
+}
+
+.panel-radio {
+  display: inline-flex;
+  gap: var(--space-2);
+  align-items: center;
+  min-height: var(--tap);
+}
+
+.panel-grid {
+  display: grid;
+  gap: var(--space-3);
+}
+
+@media (min-width: 640px) {
+  .panel-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.panel-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+/* فهرست به‌صورت جدول است و در عرض کم افقی می‌لغزد، نه این‌که صفحه بلرزد. */
+.grants-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+}
+
+.grants-table th,
+.grants-table td {
+  padding: var(--space-2) var(--space-3);
+  text-align: start;
+  vertical-align: middle;
+  border-block-end: 1px solid var(--border);
+}
+
+.grants-table th {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.grants-table td:last-child {
+  text-align: end;
+}
+
+.grant-name {
+  display: block;
+  font-weight: 600;
+}
+
+.grant-type {
+  display: block;
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+.grant-state {
+  padding: 2px 10px;
+  font-size: var(--text-xs);
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.grant-state--active {
+  color: var(--primary);
+}
+
+.grant-state--scheduled {
+  color: var(--text-muted);
+}
+
+.grant-state--expired,
+.grant-state--revoked {
+  color: var(--text-muted);
+  text-decoration: line-through;
+}
+
+@media (max-width: 640px) {
+  .grants-table {
+    display: block;
+    overflow-x: auto;
+  }
+}
+
+/* ───── تأیید لغو ───── */
+
+.modal {
+  position: fixed;
+  inset: 0;
+  /* بالاتر از هدر چسبان (layout.css: 50) تا لایه‌ی تأیید کامل دیده شود */
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: var(--space-4);
+  background: rgb(0 0 0 / 45%);
+}
+
+.modal__box {
+  width: min(100%, 460px);
+  padding: var(--space-5);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.modal__box h2 {
+  margin: 0 0 var(--space-3);
+  font-size: 1.1rem;
+}
+
+.modal__box p {
+  margin: 0 0 var(--space-2);
+}
+
+.modal__hint {
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+.modal__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-block-start: var(--space-4);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .dash-menu a,
   .dash-card {

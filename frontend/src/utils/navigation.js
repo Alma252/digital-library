@@ -20,6 +20,7 @@ export const MENU_SECTIONS = [
     title: 'مدیریت',
     items: [
       { to: '/dashboard/users', label: 'کاربران و نقش‌ها', description: 'مدیریت حساب‌ها و نقش‌ها', access: isAdmin },
+      { to: '/dashboard/grants', label: 'مجوزهای اختصاصی', description: 'اعطا و لغو دسترسی به منابع محدود', access: isAdmin },
       { to: '/dashboard/activity', label: 'سابقه عملیات', description: 'سابقه انتشار، بایگانی و تغییر سیاست', access: isAdmin },
     ],
   },

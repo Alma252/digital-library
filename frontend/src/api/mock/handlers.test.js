@@ -385,3 +385,117 @@ describe('mock: احراز هویت', () => {
     expect(data).not.toHaveProperty('password')
   })
 })
+
+describe('mock: مجوز اختصاصی (بخش ۲ قرارداد ۲.۰)', () => {
+  const restrictedId = '00000000-0000-4000-8000-000000000010'
+
+  it('شکل پاسخ عین قرارداد است و هر چهار state دیده می‌شود', async () => {
+    await loginAs('admin', 'admin1234')
+    const data = await mock.listGrants({})
+
+    expect(data).toMatchObject({ count: 4, page: 1, page_size: 10, total_pages: 1 })
+    expect(Object.keys(data.results[0]).sort()).toEqual(
+      ['created_at', 'granted_by', 'grantee', 'id', 'operation', 'revoked_at', 'state', 'target', 'valid_from', 'valid_until'].sort(),
+    )
+    expect(data.results[0].grantee).toMatchObject({ type: 'user', id: 3, name: 'user' })
+    expect(data.results[0].target).toMatchObject({ type: 'resource', id: restrictedId, name: 'مقدمه‌ای بر منطق' })
+    expect([...new Set(data.results.map((item) => item.state))].sort()).toEqual(
+      ['active', 'expired', 'revoked', 'scheduled'],
+    )
+    clearTokens()
+  })
+
+  it('فقط مدیر: کتابدار ۴۰۳ و مهمان ۴۰۱ می‌گیرد', async () => {
+    expect((await failure(() => mock.listGrants({}))).status).toBe(401)
+    await loginAs('librarian', 'lib12345')
+    expect((await failure(() => mock.listGrants({}))).status).toBe(403)
+    clearTokens()
+  })
+
+  it('قاعده «یکی از کاربر یا گروه، یکی از منبع یا دسته» ← 400', async () => {
+    await loginAs('admin', 'admin1234')
+    const bothGrantee = await failure(() =>
+      mock.createGrant({ user_id: 3, group_id: 1, resource_id: restrictedId, operation: 'read' }),
+    )
+    expect(bothGrantee.status).toBe(400)
+    expect(bothGrantee.formErrors.join(' ')).toContain('کاربر یا گروه')
+
+    const bothTarget = await failure(() =>
+      mock.createGrant({ user_id: 3, resource_id: restrictedId, category_id: 1, operation: 'read' }),
+    )
+    expect(bothTarget.formErrors.join(' ')).toContain('منبع یا دسته')
+    clearTokens()
+  })
+
+  it('پایان اعتبار گذشته و عملیات نامعتبر ← 400 زیر همان کلید', async () => {
+    await loginAs('admin', 'admin1234')
+    const past = await failure(() =>
+      mock.createGrant({ user_id: 3, resource_id: restrictedId, operation: 'read', valid_until: '2020-01-01T00:00:00Z' }),
+    )
+    expect(past.fieldErrors.valid_until).toBeTruthy()
+
+    const badOperation = await failure(() =>
+      mock.createGrant({ user_id: 3, resource_id: restrictedId, operation: 'write' }),
+    )
+    expect(badOperation.fieldErrors.operation).toBeTruthy()
+    clearTokens()
+  })
+
+  it('مجوز یکسان لغونشده ← 409 already_exists با grant_id', async () => {
+    await loginAs('admin', 'admin1234')
+    const error = await failure(() =>
+      mock.createGrant({ user_id: 3, resource_id: restrictedId, operation: 'read' }),
+    )
+    // بک‌اند شناسه را رشته می‌فرستد
+    expect(error).toMatchObject({ status: 409, code: 'already_exists', data: { grant_id: '3' } })
+    clearTokens()
+  })
+
+  it('اعطا و لغو: ۲۰۱ با state فعال، سپس revoke که دوباره هم ۲۰۰ می‌دهد', async () => {
+    await loginAs('admin', 'admin1234')
+    const otherResource = '00000000-0000-4000-8000-000000000011'
+    const created = await mock.createGrant({
+      user_id: 3,
+      resource_id: otherResource,
+      operation: 'download',
+      valid_until: '2027-05-01T00:00:00Z',
+    })
+    expect(created).toMatchObject({ operation: 'download', state: 'active', revoked_at: null })
+    expect(created.grantee).toMatchObject({ type: 'user', name: 'user' })
+    expect(created.target).toMatchObject({ type: 'resource' })
+
+    const revoked = await mock.revokeGrant(created.id)
+    expect(revoked.state).toBe('revoked')
+    expect(revoked.revoked_at).toBeTruthy()
+    expect((await mock.revokeGrant(created.id)).state).toBe('revoked')
+
+    const listed = await mock.listGrants({ state: 'revoked' })
+    expect(listed.results.some((item) => item.id === created.id)).toBe(true)
+    clearTokens()
+  })
+
+  it('لغو مجوز ناموجود ← 404', async () => {
+    await loginAs('admin', 'admin1234')
+    expect((await failure(() => mock.revokeGrant(9999))).status).toBe(404)
+    clearTokens()
+  })
+})
+
+describe('mock: فهرست کاربران (بخش ۳ قرارداد ۲.۰)', () => {
+  it('فقط مدیر، با شکل فیلدهای قرارداد', async () => {
+    expect((await failure(() => mock.listUsers({}))).status).toBe(401)
+    await loginAs('librarian', 'lib12345')
+    expect((await failure(() => mock.listUsers({}))).status).toBe(403)
+
+    await loginAs('admin', 'admin1234')
+    const data = await mock.listUsers({})
+    expect(Object.keys(data.results[0]).sort()).toEqual(
+      ['date_joined', 'email', 'id', 'is_active', 'last_login', 'role', 'username'].sort(),
+    )
+    // تست‌های پیشین ممکن است کاربر تازه‌ای ثبت کرده باشند
+    expect(data.results.map((item) => item.username)).toEqual(
+      expect.arrayContaining(['admin', 'librarian', 'user']),
+    )
+    clearTokens()
+  })
+})
