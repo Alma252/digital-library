@@ -6,6 +6,7 @@ from .views import ResourceViewSet
 from .lookup_views import AuthorLookupViewSet, CategoryLookupViewSet
 from .plan_views import PlanViewSet
 from .subscription_views import SubscriptionViewSet
+from .grant_views import GrantViewSet, grant_detail_not_allowed
 
 
 
@@ -16,8 +17,14 @@ router.register("categories", CategoryLookupViewSet, basename="category")
 router.register("authors", AuthorLookupViewSet, basename="author")
 router.register("plans", PlanViewSet, basename="plan")
 router.register("subscriptions", SubscriptionViewSet, basename="subscription")
+router.register("grants", GrantViewSet, basename="grant")
 
 urlpatterns = router.urls + [
+    path(
+        "grants/<int:pk>/",
+        grant_detail_not_allowed,
+        name="grant-detail-not-allowed",
+    ),
     path(
         "resources/<uuid:resource_id>/files/",
         upload_resource_file,
