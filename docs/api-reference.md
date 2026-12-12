@@ -420,6 +420,43 @@ curl -X POST http://127.0.0.1:8000/api/resources/<id>/files/ \
 
 ---
 
+## مجوز اختصاصی (`/api/grants/`)
+
+همه‌ی endpointها فقط برای `admin` هستند: مهمان **401** و `librarian`/`user` **403** می‌گیرد. فهرست صفحه‌بندی استاندارد دارد و مرتب بر اساس `created_at` نزولی و سپس `id` نزولی است. `PUT`، `PATCH` و `DELETE` مجاز نیستند (**405**).
+
+`state` یکی از `active`، `scheduled` (`valid_from` در آینده)، `expired` (`valid_until <= اکنون`) و `revoked` است و هنگام خواندن محاسبه می‌شود. `preview` ذخیره می‌شود ولی در این نسخه اثری ندارد. گروه‌ها فقط در پنل Django ساخته می‌شوند.
+
+### GET `/api/grants/?user=&group=&resource=&category=&operation=&state=`
+
+`user`، `group` و `category` شناسه‌ی عددی، `resource` شناسه‌ی UUID، `operation` یکی از `view_info`، `preview`، `read`، `download` و `state` یکی از چهار وضعیت بالا است. مقدار نامعتبر **400** زیر همان کلید می‌دهد.
+```json
+{
+  "id": 3,
+  "grantee": { "type": "user", "id": 12, "name": "demo_researcher" },
+  "target": { "type": "resource", "id": "3f1c0a52-7b1e-4c1d-9a55-2b6f0e1d9c11", "name": "عنوان منبع" },
+  "operation": "read",
+  "valid_from": null, "valid_until": "2027-01-30T00:00:00Z", "revoked_at": null,
+  "state": "active",
+  "granted_by": { "id": 1, "username": "admin_demo" },
+  "created_at": "2026-12-12T10:30:00Z"
+}
+```
+
+### POST `/api/grants/`
+
+بدنه: `{ "user_id" | "group_id", "resource_id" | "category_id", "operation", "valid_from", "valid_until" }` ← **201** با بدنه‌ی مجوز.
+- دقیقاً یکی از `user_id` و `group_id`، و دقیقاً یکی از `resource_id` و `category_id`؛ وگرنه **400** با `non_field_errors`.
+- منبع حذف‌شده یا شناسه ناموجود ← **400** زیر همان کلید.
+- `valid_until` باید در آینده و بعد از `valid_from` باشد؛ وگرنه **400** زیر `valid_until`.
+- مجوز لغونشده‌ی یکسان (همان گیرنده، هدف و عملیات، حتی اگر منقضی شده باشد) ← **409** `already_exists` با `grant_id` (رشته). ابتدا باید لغو شود.
+- ساخت و شکست‌های آن با `grant.create` ثبت می‌شوند؛ برای شکست فقط نام فیلدها در `note` می‌آید.
+
+### POST `/api/grants/{id}/revoke/`
+
+بدون بدنه ← **200** با مجوز. `revoked_at` پر می‌شود و رکورد پاک نمی‌شود. اثر لغو از درخواست بعدی است (مجوزها در هر درخواست از پایگاه داده خوانده می‌شوند). لغوی که قبلاً لغو شده بدون تغییر **200** می‌دهد. مجوز ناموجود ← **404**. عملیات با `grant.revoke` ثبت می‌شود.
+
+---
+
 ## سابقه‌ی عملیات (`ActivityLog`)
 
 سابقه فقط در پایگاه داده نگه‌داری می‌شود و API برای خواندن آن وجود ندارد. رمز، توکن و متن فایل‌های محرمانه هرگز ثبت نمی‌شود.
@@ -435,12 +472,14 @@ curl -X POST http://127.0.0.1:8000/api/resources/<id>/files/ \
 | `subscription.activate` | فعال‌سازی اشتراک | موفق یا ناموفق |
 | `subscription.renew` | تمدید اشتراک | موفق یا ناموفق |
 | `subscription.cancel` | لغو اشتراک | موفق |
+| `grant.create` | ساخت مجوز اختصاصی | موفق یا ناموفق |
+| `grant.revoke` | لغو مجوز اختصاصی | موفق |
 
 ساخت منبع، ویرایش‌های دیگر، آپلود فایل و ورود/خروج ثبت نمی‌شوند. فیلدهای هر رکورد: `actor`، `action`، `target_type`، `target_id`، `result`، `note` (حداکثر ۵۰۰ نویسه) و `created_at` (زمان سرور).
 
 ## مدل‌های بدون endpoint
 
-`AccessGrant`، `SubscriptionOperation`، `UsageEvent`، `FileText` و `Tag` در پایگاه داده و پنل ادمین وجود دارند و در `urls.py` مسیری برایشان تعریف نشده است. `Plan` و `Subscription` endpoint دارند (بخش طرح‌ها و اشتراک‌ها) و اثر اشتراک را از `access_status` و `permissions` منابع هم می‌شود دید.
+`SubscriptionOperation`، `UsageEvent`، `FileText` و `Tag` در پایگاه داده و پنل ادمین وجود دارند و در `urls.py` مسیری برایشان تعریف نشده است. `Plan` و `Subscription` endpoint دارند (بخش طرح‌ها و اشتراک‌ها) و اثر اشتراک را از `access_status` و `permissions` منابع هم می‌شود دید. `AccessGrant` endpoint دارد (بخش مجوز اختصاصی).
 
 ---
 
