@@ -1,6 +1,11 @@
+from django.contrib.auth import get_user_model
+from django.utils import timezone
 from rest_framework import serializers
+
 from . import access
-from .models import Author, Category, FileVersion, Resource
+from .models import Author, Category, FileVersion, Plan, Resource, Subscription
+
+User = get_user_model()
 
 class AuthorSerializer(serializers.ModelSerializer):
     class Meta:
@@ -135,3 +140,109 @@ class ResourceWriteSerializer(serializers.ModelSerializer):
                 {"calendar": ["با وارد کردن سال انتشار، نوع تقویم الزامی است."]}
             )
         return attrs
+
+
+# ---------- طرح‌ها و اشتراک‌ها (بخش ۱ قرارداد ۲.۰) ----------
+
+
+def effective_status(subscription, now=None):
+    """وضعیت مؤثر برای پاسخ: لغوشده لغوشده می‌ماند و لحظه‌ی رسیدن end_date یعنی expired."""
+    if subscription.status == Subscription.Status.CANCELLED:
+        return Subscription.Status.CANCELLED
+    now = now or timezone.now()
+    if subscription.status == Subscription.Status.EXPIRED or subscription.end_date <= now:
+        return Subscription.Status.EXPIRED
+    return Subscription.Status.ACTIVE
+
+
+class PlanResourceSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Resource
+        fields = ["id", "title"]
+
+
+class PlanSerializer(serializers.ModelSerializer):
+    categories = CategorySerializer(many=True, read_only=True, source="covered_categories")
+    resources = PlanResourceSerializer(many=True, read_only=True, source="covered_resources")
+
+    class Meta:
+        model = Plan
+        fields = ["id", "name", "duration_days", "description", "is_active", "categories", "resources"]
+
+
+class PlanWriteSerializer(PlanSerializer):
+    category_ids = serializers.PrimaryKeyRelatedField(
+        source="covered_categories", queryset=Category.objects.all(), many=True,
+        required=False, write_only=True,
+    )
+    resource_ids = serializers.PrimaryKeyRelatedField(
+        source="covered_resources", queryset=Resource.objects.all(), many=True,
+        required=False, write_only=True,
+    )
+
+    class Meta(PlanSerializer.Meta):
+        fields = PlanSerializer.Meta.fields + ["category_ids", "resource_ids"]
+
+    def validate_duration_days(self, value):
+        if value <= 0:
+            raise serializers.ValidationError("مدت طرح باید عددی مثبت باشد.")
+        return value
+
+
+class SubscriptionUserSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = User
+        fields = ["id", "username"]
+
+
+class PlanBriefSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Plan
+        fields = ["id", "name"]
+
+
+class SubscriptionSerializer(serializers.ModelSerializer):
+    user = SubscriptionUserSerializer(read_only=True)
+    plan = PlanBriefSerializer(read_only=True)
+    status = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Subscription
+        fields = ["id", "user", "plan", "status", "start_date", "end_date", "created_at"]
+
+    def get_status(self, subscription):
+        return effective_status(subscription)
+
+
+class MeSubscriptionSerializer(serializers.ModelSerializer):
+    """اشتراک در پاسخ /auth/me/: بدون اطلاعات کاربر دیگران."""
+
+    plan = PlanBriefSerializer(read_only=True)
+    status = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Subscription
+        fields = ["id", "plan", "status", "start_date", "end_date"]
+
+    def get_status(self, subscription):
+        return effective_status(subscription)
+
+
+class SubscriptionActivateSerializer(serializers.Serializer):
+    user_id = serializers.PrimaryKeyRelatedField(source="user", queryset=User.objects.all())
+    plan_id = serializers.PrimaryKeyRelatedField(source="plan", queryset=Plan.objects.all())
+    request_id = serializers.UUIDField()
+
+    def validate_user_id(self, user):
+        if not user.is_active:
+            raise serializers.ValidationError("کاربر غیرفعال است؛ فعال‌سازی اشتراک برای این کاربر ممکن نیست.")
+        return user
+
+    def validate_plan_id(self, plan):
+        if not plan.is_active:
+            raise serializers.ValidationError("طرح غیرفعال است؛ فعال‌سازی روی این طرح ممکن نیست.")
+        return plan
+
+
+class SubscriptionRenewSerializer(serializers.Serializer):
+    request_id = serializers.UUIDField()

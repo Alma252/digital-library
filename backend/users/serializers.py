@@ -28,7 +28,20 @@ class ChangePasswordSerializer(serializers.Serializer):
 
 class MeSerializer(serializers.ModelSerializer):
     role = serializers.CharField(source="effective_role", read_only=True)
+    subscriptions = serializers.SerializerMethodField()
 
     class Meta:
         model = User
-        fields = ["id", "username", "email", "role"]
+        fields = ["id", "username", "email", "role", "subscriptions"]
+
+    def get_subscriptions(self, user):
+        """فقط اشتراک‌های خود کاربر، تازه‌ترین اول، حداکثر ۱۰ (بخش ۱ قرارداد ۲.۰)."""
+        from library.models import Subscription
+        from library.serializers import MeSubscriptionSerializer
+
+        queryset = (
+            Subscription.objects.filter(user=user)
+            .select_related("plan")
+            .order_by("-created_at", "-id")[:10]
+        )
+        return MeSubscriptionSerializer(queryset, many=True).data

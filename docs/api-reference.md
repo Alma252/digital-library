@@ -33,6 +33,7 @@
 | `forbidden` | 403 | نقش کاربر اجازه‌ی این کار را ندارد |
 | `not_found` | 404 | منبع وجود ندارد یا برای کاربر قابل‌دیدن نیست؛ صفحه‌ی خارج از محدوده هم همین |
 | `duplicate_file` | 409 | فایل تکراری؛ فیلد اضافه‌ی `existing_resource_id` |
+| `already_exists` | 409 | رکورد یکسان از قبل وجود دارد (اشتراک فعال یا `request_id` تکراری)؛ فیلد اضافه‌ی `subscription_id` یا `request_id` |
 | `file_too_large` | 413 | فایل بزرگ‌تر از سقف مجاز؛ فیلد اضافه‌ی `max_size_bytes` |
 | `unsupported_file_type` | 415 | نوع فایل پشتیبانی نمی‌شود (فقط PDF و EPUB) |
 | `throttled` | 429 | درخواست زیاد؛ فیلد اضافه‌ی `retry_after` (ثانیه) |
@@ -101,7 +102,17 @@
 
 ### GET `/api/auth/me/`
 
-دسترسی: کاربر واردشده. **200:** `{ "id", "username", "email", "role" }`
+دسترسی: کاربر واردشده.
+```json
+{
+  "id": 7, "username": "ali", "email": "ali@example.com", "role": "user",
+  "subscriptions": [
+    { "id": 7, "plan": { "id": 1, "name": "طرح ماهانه" }, "status": "active",
+      "start_date": "2026-12-01T00:00:00Z", "end_date": "2026-12-31T00:00:00Z" }
+  ]
+}
+```
+`subscriptions` فقط اشتراک‌های خود کاربر را دارد، تازه‌ترین اول (`created_at` نزولی، سپس `id` نزولی)، حداکثر ۱۰ مورد. `status` وضعیت مؤثر است. کاربر بدون اشتراک، آرایه‌ی خالی می‌گیرد.
 
 ---
 
@@ -336,6 +347,79 @@ curl -X POST http://127.0.0.1:8000/api/resources/<id>/files/ \
 
 ---
 
+## طرح‌ها و اشتراک‌ها (`/api/plans/` و `/api/subscriptions/`)
+
+همه‌ی این endpointها فقط برای `admin` هستند: مهمان **401** و `librarian`/`user` **403** می‌گیرد. همه‌ی فهرست‌ها صفحه‌بندی استاندارد دارند (`count`، `page`، `page_size`، `total_pages`، `next`، `previous`، `results`).
+
+> `status` در همه‌ی پاسخ‌ها **مؤثر** است: اشتراکی که `end_date <= اکنون` دارد `expired` است و اشتراک لغوشده همیشه `cancelled` می‌ماند. این محاسبه فقط هنگام خواندن انجام می‌شود و رکورد را در پایگاه داده تغییر نمی‌دهد.
+
+### GET `/api/plans/?is_active=`
+
+فهرست طرح‌ها، مرتب بر اساس `id` نزولی (جدیدترین اول). `is_active` فقط `true` یا `false` می‌پذیرد؛ مقدار دیگر **400** زیر `is_active`.
+```json
+{
+  "id": 1, "name": "طرح ماهانه", "duration_days": 30, "description": "",
+  "is_active": true,
+  "categories": [ { "id": 2, "name": "کامپیوتر" } ],
+  "resources": [ { "id": "3f1c0a52-7b1e-4c1d-9a55-2b6f0e1d9c11", "title": "Introduction to Algorithms" } ]
+}
+```
+> مدل `Plan` فیلد `created_at` ندارد، پس پاسخ طرح این فیلد را برنمی‌گرداند (تفاوت با نمونه‌ی قرارداد ۲.۰).
+
+### POST `/api/plans/`
+
+```json
+{ "name": "طرح ماهانه", "duration_days": 30, "description": "", "is_active": true, "category_ids": [2], "resource_ids": [] }
+```
+**201** با بدنه‌ی طرح. `name` یکتاست و `duration_days` باید مثبت باشد؛ خطا زیر همان کلید با **400** برمی‌گردد. عملیات با `plan.create` در `ActivityLog` ثبت می‌شود.
+
+### PATCH `/api/plans/{id}/`
+
+همان بدنه، همه‌ی فیلدها اختیاری. **200** با بدنه‌ی طرح و ثبت `plan.update` در `ActivityLog`. `PUT` و `DELETE` مجاز نیستند (**405**). تغییر `duration_days` روی `end_date` اشتراک‌های موجود اثر ندارد.
+
+### GET `/api/subscriptions/?user=&plan=&status=`
+
+فهرست اشتراک‌ها، مرتب بر اساس `created_at` نزولی و سپس `id` نزولی.
+- `user` و `plan`: شناسه‌ی عددی؛ مقدار غیرعددی **400** زیر همان کلید.
+- `status`: `active`، `expired` یا `cancelled` (مؤثر)؛ مقدار دیگر **400** زیر `status`.
+```json
+{
+  "id": 7,
+  "user": { "id": 12, "username": "demo_subscriber" },
+  "plan": { "id": 1, "name": "طرح ماهانه" },
+  "status": "active",
+  "start_date": "2026-12-01T00:00:00Z",
+  "end_date": "2026-12-31T00:00:00Z",
+  "created_at": "2026-12-01T00:00:00Z"
+}
+```
+
+### POST `/api/subscriptions/`
+
+فعال‌سازی دستی. بدنه: `{ "user_id": 12, "plan_id": 1, "request_id": "uuid" }`
+- شروع = اکنون، پایان = شروع + `duration_days` ← **201**.
+- اگر همان کاربر و طرح اشتراکی با وضعیت ذخیره‌شده‌ی `active` داشته باشد (حتی اگر از نظر زمان منقضی شده باشد) ← **409** `already_exists` با `subscription_id`.
+- طرح غیرفعال ← **400** زیر `plan_id`؛ کاربر غیرفعال ← **400** زیر `user_id`.
+- تکرار همان `request_id` برای همان کاربر و طرح، دوباره فعال‌سازی نمی‌کند و **200** با همان اشتراک برمی‌گرداند. همان `request_id` برای کاربر یا طرح دیگر ← **409** `already_exists` با `request_id`.
+- عملیات با `subscription.activate` ثبت می‌شود (شکست‌ها با `result=failure`).
+
+### POST `/api/subscriptions/{id}/renew/`
+
+بدنه: `{ "request_id": "uuid" }` (اجباری؛ نامعتبر ← **400** زیر `request_id`) ← **200** با اشتراک.
+- فعال (`end_date` در آینده): `end_date` جدید = `end_date` فعلی + `duration_days`.
+- منقضی: `start_date` = اکنون و `end_date` = اکنون + `duration_days`، دوباره `active`.
+- لغوشده: **400** با `non_field_errors`: «اشتراک لغوشده را نمی‌شود تمدید کرد؛ اشتراک جدید فعال کنید.»
+- تکرار همان `request_id` برای همان اشتراک، دوباره تمدید نمی‌کند و **200** با وضعیت فعلی برمی‌گرداند. همان `request_id` برای اشتراک دیگر ← **409** `already_exists` با `request_id`.
+- اشتراک ناموجود ← **404**. عملیات با `subscription.renew` ثبت می‌شود.
+
+### POST `/api/subscriptions/{id}/cancel/`
+
+بدون بدنه ← **200** با اشتراک. `status` می‌شود `cancelled` و از درخواست بعدی اثری می‌گذارد؛ لغو دوباره بدون تغییر **200** می‌دهد. اشتراک ناموجود ← **404**. عملیات با `subscription.cancel` ثبت می‌شود.
+
+هم‌زمانی: فعال‌سازی و تمدید در `transaction.atomic` و با `select_for_update` انجام می‌شوند و `request_id` در `SubscriptionOperation` یکتاست، پس دو درخواست هم‌زمان داده‌ی تکراری یا تمدید دوبل نمی‌سازند.
+
+---
+
 ## سابقه‌ی عملیات (`ActivityLog`)
 
 سابقه فقط در پایگاه داده نگه‌داری می‌شود و API برای خواندن آن وجود ندارد. رمز، توکن و متن فایل‌های محرمانه هرگز ثبت نمی‌شود.
@@ -346,12 +430,17 @@ curl -X POST http://127.0.0.1:8000/api/resources/<id>/files/ \
 | `resource.publish` | درخواست انتشار | موفق یا ناموفق (با فهرست فیلدهای ناقص در `note`) |
 | `resource.archive` | درخواست بایگانی | موفق یا ناموفق |
 | `resource.delete` | حذف منبع | موفق |
+| `plan.create` | ساخت طرح | موفق |
+| `plan.update` | ویرایش طرح (`PATCH`) | موفق |
+| `subscription.activate` | فعال‌سازی اشتراک | موفق یا ناموفق |
+| `subscription.renew` | تمدید اشتراک | موفق یا ناموفق |
+| `subscription.cancel` | لغو اشتراک | موفق |
 
 ساخت منبع، ویرایش‌های دیگر، آپلود فایل و ورود/خروج ثبت نمی‌شوند. فیلدهای هر رکورد: `actor`، `action`، `target_type`، `target_id`، `result`، `note` (حداکثر ۵۰۰ نویسه) و `created_at` (زمان سرور).
 
 ## مدل‌های بدون endpoint
 
-`Plan`، `Subscription` و `AccessGrant` در پایگاه داده و پنل ادمین وجود دارند و در `urls.py` مسیری برایشان تعریف نشده است. اثرشان را فقط از طریق `access_status` و `permissions` منابع می‌شود دید.
+`AccessGrant`، `SubscriptionOperation`، `UsageEvent`، `FileText` و `Tag` در پایگاه داده و پنل ادمین وجود دارند و در `urls.py` مسیری برایشان تعریف نشده است. `Plan` و `Subscription` endpoint دارند (بخش طرح‌ها و اشتراک‌ها) و اثر اشتراک را از `access_status` و `permissions` منابع هم می‌شود دید.
 
 ---
 
