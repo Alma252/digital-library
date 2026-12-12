@@ -7,6 +7,7 @@ from .lookup_views import AuthorLookupViewSet, CategoryLookupViewSet
 from .plan_views import PlanViewSet
 from .subscription_views import SubscriptionViewSet
 from .grant_views import GrantViewSet, grant_detail_not_allowed
+from .activity_views import ActivityLogViewSet
 
 
 
@@ -18,6 +19,7 @@ router.register("authors", AuthorLookupViewSet, basename="author")
 router.register("plans", PlanViewSet, basename="plan")
 router.register("subscriptions", SubscriptionViewSet, basename="subscription")
 router.register("grants", GrantViewSet, basename="grant")
+router.register("activity", ActivityLogViewSet, basename="activity")
 
 urlpatterns = router.urls + [
     path(
