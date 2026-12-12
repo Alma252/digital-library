@@ -91,9 +91,12 @@ export const groups = [{ id: 1, name: 'پژوهشگران' }]
 
 const resourceId = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 
+// تاریخ مجوزها نسبت به زمان اجرا ساخته می‌شود تا با گذشت زمان تست‌ها نشکنند.
+const daysFromNow = (days) => new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString()
+
 // مجوزهای اختصاصی نمونه (بخش ۲ قرارداد). شناسه‌ها تخت ذخیره می‌شوند و
 // handlers آن‌ها را به شکل grantee/target خوانا برمی‌گرداند، مثل بک‌اند.
-// now در زمان اجرا: 2026-12-12، پس مجوز ۵ منقضی و مجوز ۴ زمان‌بندی‌شده است.
+// مجوز ۵ منقضی، ۴ زمان‌بندی‌شده، ۳ فعال و ۲ لغوشده است.
 export const grants = [
   {
     id: 5,
@@ -103,10 +106,10 @@ export const grants = [
     category_id: 5,
     operation: 'download',
     valid_from: null,
-    valid_until: '2026-11-01T00:00:00Z',
+    valid_until: daysFromNow(-45),
     revoked_at: null,
     granted_by: 1,
-    created_at: '2026-10-01T09:00:00Z',
+    created_at: daysFromNow(-60),
   },
   {
     id: 4,
@@ -115,11 +118,11 @@ export const grants = [
     resource_id: null,
     category_id: 4,
     operation: 'read',
-    valid_from: '2027-06-01T00:00:00Z',
+    valid_from: daysFromNow(60),
     valid_until: null,
     revoked_at: null,
     granted_by: 1,
-    created_at: '2026-11-05T09:00:00Z',
+    created_at: daysFromNow(-20),
   },
   {
     id: 3,
@@ -129,10 +132,10 @@ export const grants = [
     category_id: null,
     operation: 'read',
     valid_from: null,
-    valid_until: '2027-01-30T00:00:00Z',
+    valid_until: daysFromNow(45),
     revoked_at: null,
     granted_by: 1,
-    created_at: '2026-12-01T09:00:00Z',
+    created_at: daysFromNow(-10),
   },
   {
     id: 2,
@@ -143,9 +146,9 @@ export const grants = [
     operation: 'view_info',
     valid_from: null,
     valid_until: null,
-    revoked_at: '2026-11-20T09:00:00Z',
+    revoked_at: daysFromNow(-15),
     granted_by: 1,
-    created_at: '2026-11-15T09:00:00Z',
+    created_at: daysFromNow(-25),
   },
 ]
 

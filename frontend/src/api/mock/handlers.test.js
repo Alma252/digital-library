@@ -427,6 +427,25 @@ describe('mock: مجوز اختصاصی (بخش ۲ قرارداد ۲.۰)', () =>
     clearTokens()
   })
 
+  it('فیلتر شناسه نامعتبر ← 400 زیر همان کلید، مثل _int_param بک‌اند', async () => {
+    await loginAs('admin', 'admin1234')
+
+    const badUser = await failure(() => mock.listGrants({ user: 'abc' }))
+    expect(badUser).toMatchObject({ status: 400, code: 'validation_error' })
+    expect(badUser.fieldErrors.user).toBeTruthy()
+
+    const badCategory = await failure(() => mock.listGrants({ category: '1.5' }))
+    expect(badCategory.fieldErrors.category).toBeTruthy()
+
+    const badResource = await failure(() => mock.listGrants({ resource: 'not-a-uuid' }))
+    expect(badResource.fieldErrors.resource).toBeTruthy()
+
+    // شناسه معتبر فیلتر می‌کند
+    const ok = await mock.listGrants({ user: '3' })
+    expect(ok.results.every((item) => item.grantee.id === 3)).toBe(true)
+    clearTokens()
+  })
+
   it('پایان اعتبار گذشته و عملیات نامعتبر ← 400 زیر همان کلید', async () => {
     await loginAs('admin', 'admin1234')
     const past = await failure(() =>
@@ -458,7 +477,8 @@ describe('mock: مجوز اختصاصی (بخش ۲ قرارداد ۲.۰)', () =>
       user_id: 3,
       resource_id: otherResource,
       operation: 'download',
-      valid_until: '2027-05-01T00:00:00Z',
+      // تاریخ نسبت به حالا، تا تست با گذشت زمان نشکند
+      valid_until: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
     })
     expect(created).toMatchObject({ operation: 'download', state: 'active', revoked_at: null })
     expect(created.grantee).toMatchObject({ type: 'user', name: 'user' })

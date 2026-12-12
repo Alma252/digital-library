@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { createGrant, listGrants, revokeGrant } from '../api/grants.js'
 import { listCategories, listResources } from '../api/resources.js'
@@ -34,8 +34,92 @@ const EMPTY_FORM = {
   valid_until: '',
 }
 
-// مقدار input تاریخ ← ISO مثل بک‌اند
-const toIso = (value) => (value ? `${value}T00:00:00Z` : null)
+// مقدار input تاریخ ← ISO مثل بک‌اند. شروع اعتبار ابتدای روز است و پایان اعتبار انتهای
+// روز، تا انتخاب «امروز» هم بعد از شروع اعتبار باشد و بک‌اند ۴۰۰ ندهد.
+const toStartIso = (value) => (value ? `${value}T00:00:00Z` : null)
+const toEndIso = (value) => (value ? `${value}T23:59:59Z` : null)
+
+// تاریخ امروز به شکل مقدار input type="date" (وقت محلی)
+const todayValue = () => {
+  const now = new Date()
+  const month = String(now.getMonth() + 1).padStart(2, '0')
+  const day = String(now.getDate()).padStart(2, '0')
+  return `${now.getFullYear()}-${month}-${day}`
+}
+
+const FOCUSABLE =
+  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+
+/**
+ * پنجره‌ی تأیید لغو: فوکوس اول روی دکمه‌ی اصلی می‌رود، Tab داخل پنجره می‌ماند و Esc
+ * پنجره را بدون ارسال درخواست می‌بندد.
+ */
+function RevokeDialog({ grant, busy, onConfirm, onCancel }) {
+  const boxRef = useRef(null)
+  const confirmRef = useRef(null)
+  const cancelRef = useRef(null)
+
+  useEffect(() => {
+    const previous = document.activeElement
+    confirmRef.current?.focus()
+
+    function handleKeyDown(event) {
+      if (event.key === 'Escape') {
+        // در حال ارسال درخواست، Esc پنجره را نمی‌بندد
+        if (confirmRef.current?.disabled) return
+        event.preventDefault()
+        cancelRef.current?.click()
+        return
+      }
+      if (event.key !== 'Tab' || !boxRef.current) return
+      const items = [...boxRef.current.querySelectorAll(FOCUSABLE)]
+      if (items.length === 0) return
+      const first = items[0]
+      const last = items[items.length - 1]
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault()
+        last.focus()
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault()
+        first.focus()
+      }
+    }
+
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown)
+      // فوکوس به دکمه‌ای که پنجره را باز کرد برمی‌گردد
+      if (previous instanceof HTMLElement) previous.focus()
+    }
+  }, [])
+
+  return (
+    <div className="modal" role="dialog" aria-modal="true" aria-labelledby="revoke-title">
+      <div className="modal__box" ref={boxRef}>
+        <h2 id="revoke-title">لغو مجوز</h2>
+        <p>
+          مجوز «{label(GRANT_OPERATION_LABELS, grant.operation)}» برای «{grant.grantee.name}» روی «
+          {grant.target.name}» لغو شود؟
+        </p>
+        <p className="modal__hint">رکورد پاک نمی‌شود؛ فقط از درخواست بعدی اثر ندارد.</p>
+        <div className="modal__actions">
+          <button
+            type="button"
+            className="btn btn--primary"
+            ref={confirmRef}
+            disabled={busy}
+            onClick={onConfirm}
+          >
+            {busy ? 'در حال لغو…' : 'بله، لغو کن'}
+          </button>
+          <button type="button" className="btn btn--secondary" ref={cancelRef} onClick={onCancel}>
+            انصراف
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
 
 /** متن اعتبار: «از … تا …»، «تا …»، «بدون محدودیت» */
 function validityText(grant) {
@@ -66,6 +150,8 @@ export default function Grants() {
   const [formOpen, setFormOpen] = useState(false)
   const [form, setForm] = useState(EMPTY_FORM)
   const [formError, setFormError] = useState(null)
+  // خطاهای سمت کاربر (فیلد خالی) قبل از ارسال؛ جدا از خطای سرور نگه داشته می‌شوند
+  const [localErrors, setLocalErrors] = useState({})
   const [submitting, setSubmitting] = useState(false)
   const [notice, setNotice] = useState('')
   const [confirming, setConfirming] = useState(null)
@@ -126,6 +212,7 @@ export default function Grants() {
   function openForm() {
     setForm(EMPTY_FORM)
     setFormError(null)
+    setLocalErrors({})
     setNotice('')
     setFormOpen(true)
   }
@@ -133,21 +220,48 @@ export default function Grants() {
   function closeForm() {
     setFormOpen(false)
     setFormError(null)
+    setLocalErrors({})
   }
 
   function setField(key, value) {
     setForm((current) => ({ ...current, [key]: value }))
+    // با تغییر فیلد، خطای محلی همان فیلد پاک می‌شود
+    setLocalErrors((current) => {
+      if (!current[key]) return current
+      const next = { ...current }
+      delete next[key]
+      return next
+    })
   }
 
   async function handleCreate(event) {
     event.preventDefault()
-    setSubmitting(true)
     setFormError(null)
+
+    // جلوی ارسال مقادیر خالی را بگیر و خطا را زیر همان فیلد نشان بده
+    const errors = {}
+    if (form.granteeType === 'user' && !form.user_id) errors.user_id = 'کاربر را انتخاب کنید.'
+    if (form.granteeType === 'group' && !form.group_id) errors.group_id = 'شناسه گروه را وارد کنید.'
+    if (form.targetType === 'resource' && !form.resource_id) errors.resource_id = 'منبع را انتخاب کنید.'
+    if (form.targetType === 'category' && !form.category_id) errors.category_id = 'دسته را انتخاب کنید.'
+    if (form.valid_until) {
+      if (form.valid_from && form.valid_until < form.valid_from) {
+        errors.valid_until = 'پایان اعتبار باید بعد از شروع اعتبار باشد.'
+      } else if (form.valid_until < todayValue()) {
+        errors.valid_until = 'پایان اعتبار باید در آینده باشد.'
+      }
+    }
+    if (Object.keys(errors).length) {
+      setLocalErrors(errors)
+      return
+    }
+    setLocalErrors({})
+    setSubmitting(true)
 
     const payload = {
       operation: form.operation,
-      valid_from: toIso(form.valid_from),
-      valid_until: toIso(form.valid_until),
+      valid_from: toStartIso(form.valid_from),
+      valid_until: toEndIso(form.valid_until),
     }
     if (form.granteeType === 'user') payload.user_id = Number(form.user_id)
     else payload.group_id = Number(form.group_id)
@@ -183,7 +297,7 @@ export default function Grants() {
     }
   }
 
-  const fieldErrors = formError?.fieldErrors ?? {}
+  const fieldErrors = { ...localErrors, ...(formError?.fieldErrors ?? {}) }
   const grants = data?.results ?? []
   // 409 مجوز تکراری شناسه‌ی مجوز موجود را با خود دارد
   const duplicateId = formError?.code === 'already_exists' ? formError.data?.grant_id : null
@@ -410,6 +524,7 @@ export default function Grants() {
                 className="field__input"
                 type="date"
                 value={form.valid_until}
+                min={form.valid_from || todayValue()}
                 onChange={(event) => setField('valid_until', event.target.value)}
                 aria-invalid={fieldErrors.valid_until ? 'true' : undefined}
               />
@@ -581,24 +696,12 @@ export default function Grants() {
       {/* پورتال تا لایه‌ی تأیید روی کل صفحه بیفتد، نه داخل ستون محتوا */}
       {confirming &&
         createPortal(
-          <div className="modal" role="dialog" aria-modal="true" aria-labelledby="revoke-title">
-            <div className="modal__box">
-              <h2 id="revoke-title">لغو مجوز</h2>
-              <p>
-                مجوز «{label(GRANT_OPERATION_LABELS, confirming.operation)}» برای «{confirming.grantee.name}»
-                روی «{confirming.target.name}» لغو شود؟
-              </p>
-              <p className="modal__hint">رکورد پاک نمی‌شود؛ فقط از درخواست بعدی اثر ندارد.</p>
-              <div className="modal__actions">
-                <button type="button" className="btn btn--primary" disabled={revoking} onClick={handleRevoke}>
-                  {revoking ? 'در حال لغو…' : 'بله، لغو کن'}
-                </button>
-                <button type="button" className="btn btn--secondary" onClick={() => setConfirming(null)}>
-                  انصراف
-                </button>
-              </div>
-            </div>
-          </div>,
+          <RevokeDialog
+            grant={confirming}
+            busy={revoking}
+            onConfirm={handleRevoke}
+            onCancel={() => setConfirming(null)}
+          />,
           document.body,
         )}
     </section>

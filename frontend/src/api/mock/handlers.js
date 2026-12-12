@@ -620,11 +620,29 @@ export async function listGrants(params = {}) {
     throw validationError({ operation: ['عملیات باید view_info، preview، read یا download باشد.'] })
   }
 
+  // فیلترهای شناسه هم مثل _int_param بک‌اند سنجیده می‌شوند: عدد نامعتبر ← ۴۰۰ زیر همان کلید
+  const intFilter = (name, label) => {
+    const raw = params[name]
+    if (raw === undefined || raw === null || raw === '') return null
+    if (!/^\d+$/.test(String(raw))) {
+      throw validationError({ [name]: [`شناسه ${label} باید عدد صحیح باشد.`] })
+    }
+    return String(raw)
+  }
+  const userFilter = intFilter('user', 'کاربر')
+  const groupFilter = intFilter('group', 'گروه')
+  const categoryFilter = intFilter('category', 'دسته')
+
+  const rawResource = params.resource
+  if (rawResource && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(rawResource))) {
+    throw validationError({ resource: ['شناسه منبع نامعتبر است.'] })
+  }
+
   const filtered = grants.filter((grant) => {
-    if (params.user && String(grant.user_id) !== String(params.user)) return false
-    if (params.group && String(grant.group_id) !== String(params.group)) return false
-    if (params.resource && String(grant.resource_id) !== String(params.resource)) return false
-    if (params.category && String(grant.category_id) !== String(params.category)) return false
+    if (userFilter && String(grant.user_id) !== userFilter) return false
+    if (groupFilter && String(grant.group_id) !== groupFilter) return false
+    if (rawResource && String(grant.resource_id) !== String(rawResource)) return false
+    if (categoryFilter && String(grant.category_id) !== categoryFilter) return false
     if (params.operation && grant.operation !== params.operation) return false
     if (params.state && grantState(grant) !== params.state) return false
     return true
