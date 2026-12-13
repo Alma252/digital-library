@@ -1,6 +1,6 @@
 from django.db import transaction
 from django.utils import timezone
-from rest_framework import filters, mixins, status, viewsets
+from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.generics import get_object_or_404
 from rest_framework.pagination import PageNumberPagination
@@ -14,6 +14,8 @@ from users.permissions import IsAdmin, IsLibrarianOrAdmin
 from .audit import log_action
 from .models import Resource
 from .serializers import ResourceListSerializer, ResourceDetailSerializer, ResourceWriteSerializer
+from .search import ResourceListFilterBackend, ResourceListThrottle, ResourceTextSearchThrottle
+from .search_serializers import ResourceSearchListSerializer
 
 
 def _relative_url(url):
@@ -51,8 +53,8 @@ class ResourcePagination(PageNumberPagination):
 class ResourceViewSet(mixins.ListModelMixin,mixins.RetrieveModelMixin,viewsets.GenericViewSet,):
     serializer_class = ResourceListSerializer
     pagination_class = ResourcePagination
-    filter_backends = [filters.SearchFilter]
-    search_fields = ["title", "authors__name"]
+    filter_backends = [ResourceListFilterBackend]
+    throttle_classes = [ResourceListThrottle, ResourceTextSearchThrottle]
 
     def get_queryset(self):
         queryset = Resource.objects.filter(is_deleted=False)
@@ -104,6 +106,8 @@ class ResourceViewSet(mixins.ListModelMixin,mixins.RetrieveModelMixin,viewsets.G
             return ResourceWriteSerializer
         if self.action == "retrieve":
             return ResourceDetailSerializer
+        if self.action == "list" and (self.request.query_params.get("search") or "").strip():
+            return ResourceSearchListSerializer
         return ResourceListSerializer
 
     @transaction.atomic
