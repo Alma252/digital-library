@@ -1,6 +1,6 @@
 import { normalizeFa } from '../../utils/normalizeFa.js'
 import { getAccessToken } from '../tokens.js'
-import { authors, categories, resources, subscriptions, users } from './data.js'
+import { authors, categories, grants, groups, resources, subscriptions, users } from './data.js'
 
 // ───────── ابزارها ─────────
 
@@ -496,4 +496,257 @@ export async function me() {
     .slice(0, 10)
 
   return { id: user.id, username: user.username, email: user.email, role: user.role, subscriptions: mine }
+}
+
+// ───────── کاربران و مجوز اختصاصی (بخش‌های ۲ و ۳ قرارداد ۲.۰) ─────────
+
+function requireAdmin(user) {
+  if (!user) {
+    throw apiError(401, { code: 'unauthorized', message: 'برای ادامه باید وارد شوید.' })
+  }
+  if (user.role !== 'admin') {
+    throw apiError(403, { code: 'forbidden', message: 'این بخش فقط برای مدیر سامانه است.' })
+  }
+}
+
+// قالب صفحه‌بندی پنل‌ها، مطابق «قواعد عمومی» قرارداد ۲.۰
+function paginate(items, params, path) {
+  const page = Math.max(1, Number(params.page) || 1)
+  const pageSize = Math.min(50, Math.max(1, Number(params.page_size) || 10))
+  const totalPages = Math.ceil(items.length / pageSize)
+  if (page > 1 && page > totalPages) {
+    throw apiError(404, { code: 'not_found', message: 'صفحه نامعتبر است.' })
+  }
+  const link = (target) => {
+    const qs = new URLSearchParams()
+    for (const [key, value] of Object.entries({ ...params, page: target, page_size: pageSize })) {
+      if (value !== undefined && value !== '' && value !== null) qs.append(key, value)
+    }
+    return `/api${path}?${qs.toString()}`
+  }
+  const start = (page - 1) * pageSize
+  return {
+    count: items.length,
+    page,
+    page_size: pageSize,
+    total_pages: totalPages,
+    next: page < totalPages ? link(page + 1) : null,
+    previous: page > 1 ? link(page - 1) : null,
+    results: items.slice(start, start + pageSize),
+  }
+}
+
+const toUser = (user) => ({
+  id: user.id,
+  username: user.username,
+  email: user.email,
+  role: user.role,
+  is_active: user.is_active !== false,
+  date_joined: user.date_joined ?? null,
+  last_login: user.last_login ?? null,
+})
+
+export async function listUsers(params = {}) {
+  await delay()
+  requireAdmin(currentUser())
+
+  const query = normalizeFa(params.search || '')
+  const filtered = users.filter((user) => {
+    if (query && !normalizeFa(user.username).includes(query) && !normalizeFa(user.email || '').includes(query)) return false
+    if (params.role && user.role !== params.role) return false
+    if (params.is_active !== undefined && params.is_active !== '' && String(user.is_active !== false) !== String(params.is_active)) return false
+    return true
+  })
+  filtered.sort((a, b) => a.username.localeCompare(b.username) || a.id - b.id)
+  return paginate(filtered.map(toUser), params, '/users/')
+}
+
+// وضعیت مؤثر مجوز، با همان ترتیب بک‌اند: revoked، expired، scheduled، active
+function grantState(grant) {
+  const now = new Date()
+  if (grant.revoked_at) return 'revoked'
+  if (grant.valid_until && new Date(grant.valid_until) <= now) return 'expired'
+  if (grant.valid_from && new Date(grant.valid_from) > now) return 'scheduled'
+  return 'active'
+}
+
+function granteeOf(grant) {
+  const user = users.find((item) => item.id === grant.user_id)
+  if (user) return { type: 'user', id: user.id, name: user.username }
+  const group = groups.find((item) => item.id === grant.group_id)
+  return { type: 'group', id: group?.id ?? grant.group_id ?? null, name: group?.name ?? '' }
+}
+
+function targetOf(grant) {
+  const resource = resources.find((item) => item.id === grant.resource_id)
+  if (resource) return { type: 'resource', id: resource.id, name: resource.title }
+  const category = categories.find((item) => item.id === grant.category_id)
+  return { type: 'category', id: category?.id ?? grant.category_id ?? null, name: category?.name ?? '' }
+}
+
+// شکل پاسخ عین قرارداد: grantee و target آبجکت خوانا هستند، شناسه‌ها تخت می‌مانند.
+function toGrant(grant) {
+  const actor = users.find((item) => item.id === grant.granted_by)
+  return {
+    id: grant.id,
+    grantee: granteeOf(grant),
+    target: targetOf(grant),
+    operation: grant.operation,
+    valid_from: grant.valid_from,
+    valid_until: grant.valid_until,
+    revoked_at: grant.revoked_at,
+    state: grantState(grant),
+    granted_by: actor ? { id: actor.id, username: actor.username } : null,
+    created_at: grant.created_at,
+  }
+}
+
+const GRANT_OPERATIONS = ['view_info', 'preview', 'read', 'download']
+const GRANT_STATE_VALUES = ['active', 'scheduled', 'expired', 'revoked']
+
+const validationError = (errors) =>
+  apiError(400, { code: 'validation_error', message: 'ورودی نامعتبر است.', errors })
+
+// لغونشده = revoked_at خالی؛ مجوز یکسان یعنی همان گیرنده، همان هدف و همان عملیات
+export async function listGrants(params = {}) {
+  await delay()
+  requireAdmin(currentUser())
+
+  // مقدار نامعتبر فیلتر ۴۰۰ می‌گیرد، مثل بک‌اند
+  if (params.state && !GRANT_STATE_VALUES.includes(params.state)) {
+    throw validationError({ state: ['وضعیت باید active، scheduled، expired یا revoked باشد.'] })
+  }
+  if (params.operation && !GRANT_OPERATIONS.includes(params.operation)) {
+    throw validationError({ operation: ['عملیات باید view_info، preview، read یا download باشد.'] })
+  }
+
+  // فیلترهای شناسه هم مثل _int_param بک‌اند سنجیده می‌شوند: عدد نامعتبر ← ۴۰۰ زیر همان کلید
+  const intFilter = (name, label) => {
+    const raw = params[name]
+    if (raw === undefined || raw === null || raw === '') return null
+    if (!/^\d+$/.test(String(raw))) {
+      throw validationError({ [name]: [`شناسه ${label} باید عدد صحیح باشد.`] })
+    }
+    return String(raw)
+  }
+  const userFilter = intFilter('user', 'کاربر')
+  const groupFilter = intFilter('group', 'گروه')
+  const categoryFilter = intFilter('category', 'دسته')
+
+  const rawResource = params.resource
+  if (rawResource && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(rawResource))) {
+    throw validationError({ resource: ['شناسه منبع نامعتبر است.'] })
+  }
+
+  const filtered = grants.filter((grant) => {
+    if (userFilter && String(grant.user_id) !== userFilter) return false
+    if (groupFilter && String(grant.group_id) !== groupFilter) return false
+    if (rawResource && String(grant.resource_id) !== String(rawResource)) return false
+    if (categoryFilter && String(grant.category_id) !== categoryFilter) return false
+    if (params.operation && grant.operation !== params.operation) return false
+    if (params.state && grantState(grant) !== params.state) return false
+    return true
+  })
+
+  // تازه‌ترین اول، بعد id (ترتیب پایدار)
+  filtered.sort(
+    (a, b) => String(b.created_at).localeCompare(String(a.created_at)) || b.id - a.id,
+  )
+  return paginate(filtered.map(toGrant), params, '/grants/')
+}
+
+export async function createGrant(payload = {}) {
+  await delay()
+  const admin = currentUser()
+  requireAdmin(admin)
+
+  const errors = {}
+  const hasUser = payload.user_id !== undefined && payload.user_id !== null && payload.user_id !== ''
+  const hasGroup = payload.group_id !== undefined && payload.group_id !== null && payload.group_id !== ''
+  const hasResource = payload.resource_id !== undefined && payload.resource_id !== null && payload.resource_id !== ''
+  const hasCategory = payload.category_id !== undefined && payload.category_id !== null && payload.category_id !== ''
+
+  // قاعده‌ی «دقیقاً یکی از کاربر یا گروه» و «دقیقاً یکی از منبع یا دسته»
+  if (hasUser === hasGroup) {
+    errors.non_field_errors = ['دقیقاً یکی از کاربر یا گروه را انتخاب کنید.']
+  }
+  if (hasResource === hasCategory) {
+    errors.non_field_errors = [
+      ...(errors.non_field_errors || []),
+      'دقیقاً یکی از منبع یا دسته را انتخاب کنید.',
+    ]
+  }
+
+  if (!GRANT_OPERATIONS.includes(payload.operation)) {
+    errors.operation = ['نوع عملیات معتبر نیست.']
+  }
+
+  const granteeUser = hasUser ? users.find((item) => String(item.id) === String(payload.user_id)) : null
+  if (hasUser && !granteeUser) errors.user_id = ['کاربر پیدا نشد.']
+  const group = hasGroup ? groups.find((item) => String(item.id) === String(payload.group_id)) : null
+  if (hasGroup && !group) errors.group_id = ['گروه پیدا نشد.']
+
+  const resource = hasResource ? resources.find((item) => item.id === payload.resource_id && !item.is_deleted) : null
+  if (hasResource && !resource) errors.resource_id = ['منبع پیدا نشد.']
+  const category = hasCategory ? categories.find((item) => String(item.id) === String(payload.category_id)) : null
+  if (hasCategory && !category) errors.category_id = ['دسته پیدا نشد.']
+
+  const from = payload.valid_from ? new Date(payload.valid_from) : null
+  const until = payload.valid_until ? new Date(payload.valid_until) : null
+  if (from && Number.isNaN(from.getTime())) errors.valid_from = ['شروع اعتبار معتبر نیست.']
+  if (until && Number.isNaN(until.getTime())) {
+    errors.valid_until = ['پایان اعتبار معتبر نیست.']
+  } else if (until && !errors.valid_until) {
+    if (from && until <= from) errors.valid_until = ['پایان اعتبار باید بعد از شروع باشد.']
+    else if (until <= new Date()) errors.valid_until = ['پایان اعتبار باید در آینده باشد.']
+  }
+
+  if (Object.keys(errors).length) throw validationError(errors)
+
+  // مجوز یکسان لغونشده ← 409 already_exists با grant_id
+  const duplicate = grants.find(
+    (grant) =>
+      !grant.revoked_at &&
+      grant.operation === payload.operation &&
+      String(grant.user_id ?? '') === String(hasUser ? payload.user_id : '') &&
+      String(grant.group_id ?? '') === String(hasGroup ? payload.group_id : '') &&
+      String(grant.resource_id ?? '') === String(hasResource ? payload.resource_id : '') &&
+      String(grant.category_id ?? '') === String(hasCategory ? payload.category_id : ''),
+  )
+  if (duplicate) {
+    throw apiError(409, {
+      code: 'already_exists',
+      message: 'مجوز یکسان لغونشده از قبل وجود دارد؛ ابتدا آن را لغو کنید.',
+      grant_id: String(duplicate.id),
+    })
+  }
+
+  const grant = {
+    id: grants.reduce((max, item) => Math.max(max, item.id), 0) + 1,
+    user_id: hasUser ? Number(payload.user_id) : null,
+    group_id: hasGroup ? Number(payload.group_id) : null,
+    resource_id: hasResource ? payload.resource_id : null,
+    category_id: hasCategory ? Number(payload.category_id) : null,
+    operation: payload.operation,
+    valid_from: from ? from.toISOString() : null,
+    valid_until: until ? until.toISOString() : null,
+    revoked_at: null,
+    granted_by: admin.id,
+    created_at: new Date().toISOString(),
+  }
+  grants.unshift(grant)
+  return toGrant(grant)
+}
+
+export async function revokeGrant(id) {
+  await delay()
+  requireAdmin(currentUser())
+
+  const grant = grants.find((item) => String(item.id) === String(id))
+  if (!grant) {
+    throw apiError(404, { code: 'not_found', message: 'مجوز پیدا نشد.' })
+  }
+  // لغوی که قبلاً لغو شده، بدون تغییر 200 می‌دهد
+  if (!grant.revoked_at) grant.revoked_at = new Date().toISOString()
+  return toGrant(grant)
 }
