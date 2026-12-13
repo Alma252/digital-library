@@ -14,6 +14,18 @@ from .views import ResourcePagination
 DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
 ACTION_RE = re.compile(r"[a-z][a-z0-9_.]{0,99}")
 BAD_TIME = "مقدار باید تاریخ (مثل 2026-12-09) یا زمان ISO (مثل 2026-12-09T10:30:00Z) باشد."
+BAD_ACTOR = "شناسه عامل باید عدد صحیح باشد."
+BIGINT_MAX = 9223372036854775807
+
+
+def _parse_actor(raw):
+    """شناسه‌ی عامل: هر عددی در دامنه‌ی bigint، هم‌اندازه‌ی ستون id مدل User."""
+    if not (raw.isascii() and raw.isdigit() and len(raw) <= 19):
+        raise ValidationError({"actor": [BAD_ACTOR]})
+    value = int(raw)
+    if value > BIGINT_MAX:
+        raise ValidationError({"actor": [BAD_ACTOR]})
+    return value
 
 
 def _parse_bound(raw, key, is_end):
@@ -67,9 +79,7 @@ class ActivityLogViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
 
         actor = (params.get("actor") or "").strip()
         if actor:
-            if not (actor.isascii() and actor.isdigit() and len(actor) <= 9):
-                raise ValidationError({"actor": ["شناسه عامل باید عدد صحیح باشد."]})
-            queryset = queryset.filter(actor_id=int(actor))
+            queryset = queryset.filter(actor_id=_parse_actor(actor))
 
         action = (params.get("action") or "").strip()
         if action:

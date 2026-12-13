@@ -97,6 +97,13 @@ class ActivityLogFilterTests(ActivityLogTestBase):
         self.assertEqual(
             self.ids({"actor": self.admin.pk, "result": "failure"}), {self.l2.id})
 
+    def test_actor_filter_accepts_any_user_id(self):
+        big = User.objects.create_user(
+            "a_big", "a_big@example.com", "Str0ng-Pass-123", role="user", pk=2000000001)
+        log = make_log(big, "resource.publish", target_id="r6", created_at=at(11))
+        self.assertEqual(self.ids({"actor": big.pk}), {log.id})
+        self.assertEqual(self.ids({"actor": str(big.pk)}), {log.id})
+
     def test_date_range_is_inclusive_and_whole_day_for_to(self):
         self.assertEqual(self.ids({"from": "2026-12-09"}), {self.l3.id, self.l4.id, self.l5.id})
         self.assertEqual(
@@ -126,7 +133,8 @@ class ActivityLogFilterTests(ActivityLogTestBase):
 
     def test_invalid_values_are_rejected_under_their_key(self):
         cases = [
-            ("actor", "abc"), ("actor", "1" * 20), ("action", "Bad Action!"),
+            ("actor", "abc"), ("actor", "1" * 20),
+            ("actor", "9223372036854775808"), ("action", "Bad Action!"),
             ("result", "maybe"), ("from", "yesterday"), ("to", "2026-13-45"),
             ("from", "2026-12-09T25:00:00Z"), ("target_type", "x" * 51),
             ("target_id", "x" * 65),
