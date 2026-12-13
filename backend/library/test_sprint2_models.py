@@ -93,10 +93,11 @@ class Sprint2ModelTests(TestCase):
         self.assertIsNone(event.user)
         self.assertIsNotNone(event.created_at)
 
-    def test_resource_search_fields_start_empty_and_tags_work(self):
+    def test_resource_search_fields_are_filled_on_save_and_tags_work(self):
         self.resource.refresh_from_db()
-        self.assertEqual(self.resource.search_text, "")
-        self.assertIsNone(self.resource.search_vector)
+        # سیگنال ذخیره، نمایه را از فراداده می‌سازد
+        self.assertEqual(self.resource.search_text, "کتاب")
+        self.assertIsNotNone(self.resource.search_vector)
         self.resource.tags.add(Tag.objects.create(name="آموزشی"))
         self.assertEqual(self.resource.tags.count(), 1)
 

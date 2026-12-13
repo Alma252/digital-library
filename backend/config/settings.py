@@ -1,5 +1,6 @@
 from pathlib import Path
 import os
+import sys
 from dotenv import load_dotenv
 from datetime import timedelta
 
@@ -155,3 +156,11 @@ SIMPLE_JWT = {
     "ACCESS_TOKEN_LIFETIME": timedelta(minutes=30),
     "REFRESH_TOKEN_LIFETIME": timedelta(days=7),
 }
+
+# سقف نرخ درخواست فهرست منابع (قرارداد ۲.۰ بخش ۷)؛ در تست‌ها خاموش است تا تست‌ها قاطی نشوند
+TESTING = "test" in sys.argv
+RESOURCE_LIST_THROTTLE_RATE = os.getenv("RESOURCE_LIST_THROTTLE_RATE", "120/min")
+RESOURCE_TEXT_SEARCH_THROTTLE_RATE = os.getenv("RESOURCE_TEXT_SEARCH_THROTTLE_RATE", "30/min")
+if TESTING:
+    RESOURCE_LIST_THROTTLE_RATE = "100000/min"
+    RESOURCE_TEXT_SEARCH_THROTTLE_RATE = "100000/min"
