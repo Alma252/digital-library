@@ -24,6 +24,32 @@ const POLICIES = [
   { value: 'confidential', label: 'محرمانه' },
 ]
 
+const FIELD_LABELS = {
+  title: 'عنوان', publisher: 'ناشر', author_ids: 'نویسندگان',
+  category_ids: 'دسته‌بندی‌ها', language: 'زبان', publication_year: 'سال انتشار',
+  calendar: 'تقویم', description: 'توضیحات', keywords: 'کلیدواژه‌ها',
+  isbn: 'شابک', access_policy: 'سیاست دسترسی',
+}
+
+function resourceValues(resource) {
+  return {
+    title: resource.title || '', publisher: resource.publisher || '',
+    author_ids: (resource.authors || []).map((item) => item.id),
+    category_ids: (resource.categories || []).map((item) => item.id),
+    language: resource.language || 'fa', publication_year: resource.publication_year ?? '',
+    calendar: resource.calendar || '', description: resource.description || '',
+    keywords: resource.keywords || '', isbn: resource.isbn || '',
+    access_policy: resource.access_policy || 'public',
+  }
+}
+
+function sameValue(left, right) {
+  if (Array.isArray(left)) {
+    return left.length === right.length && left.every((item) => right.includes(item))
+  }
+  return String(left) === String(right)
+}
+
 export default function ResourceForm() {
   const { id } = useParams()
   const navigate = useNavigate()
@@ -33,6 +59,11 @@ export default function ResourceForm() {
   const editing = Boolean(id)
   const allowed = user?.role === 'admin' || user?.role === 'librarian'
   const [values, setValues] = useState(EMPTY)
+  const [original, setOriginal] = useState(EMPTY)
+  const [needsReload, setNeedsReload] = useState(false)
+  const [reloading, setReloading] = useState(false)
+  const [conflictingFields, setConflictingFields] = useState([])
+  const [updatedAt, setUpdatedAt] = useState(null)
   const [authors, setAuthors] = useState([])
   const [categories, setCategories] = useState([])
   const [loading, setLoading] = useState(true)
@@ -52,20 +83,15 @@ export default function ResourceForm() {
         setAuthors(authorRows)
         setCategories(categoryRows)
         setCurrentFiles(resource?.files || [])
+        setUpdatedAt(resource?.updated_at ?? null)
         setFile(null)
         setFileInvalid(false)
         setFileError(navUploadError)
-        if (resource) {
-          setValues({
-            title: resource.title || '', publisher: resource.publisher || '',
-            author_ids: (resource.authors || []).map((item) => item.id),
-            category_ids: (resource.categories || []).map((item) => item.id),
-            language: resource.language || 'fa', publication_year: resource.publication_year ?? '',
-            calendar: resource.calendar || '', description: resource.description || '',
-            keywords: resource.keywords || '', isbn: resource.isbn || '',
-            access_policy: resource.access_policy || 'public',
-          })
-        }
+        const initial = resource ? resourceValues(resource) : EMPTY
+        setOriginal(initial)
+        setValues(initial)
+        setNeedsReload(false)
+        setConflictingFields([])
       })
       .catch((error) => {
         if (active) setFormError(parseApiError(error).message || 'دریافت اطلاعات فرم ناموفق بود.')
@@ -111,8 +137,46 @@ export default function ResourceForm() {
     setFileError(null)
   }
 
+  async function reloadResource() {
+    setReloading(true)
+    try {
+      const latest = await getResource(id)
+      const serverValues = resourceValues(latest)
+      const merged = { ...serverValues }
+      const conflicts = []
+      for (const field of Object.keys(EMPTY)) {
+        if (sameValue(values[field], original[field])) continue
+        merged[field] = values[field]
+        if (!sameValue(serverValues[field], original[field]) && !sameValue(serverValues[field], values[field])) {
+          conflicts.push(field)
+        }
+      }
+      setValues(merged)
+      setOriginal(serverValues)
+      setUpdatedAt(latest.updated_at)
+      setCurrentFiles(latest.files || [])
+      setConflictingFields(conflicts)
+      setNeedsReload(false)
+      setErrors({})
+      setFormError('')
+    } catch (error) {
+      setFormError(parseApiError(error).message || 'بارگذاری دوبارهٔ منبع ناموفق بود.')
+    } finally {
+      setReloading(false)
+    }
+  }
+
+  function useServerValues() {
+    setValues((current) => ({
+      ...current,
+      ...Object.fromEntries(conflictingFields.map((field) => [field, original[field]])),
+    }))
+    setConflictingFields([])
+  }
+
   async function submit(event) {
     event.preventDefault()
+    if (saving || reloading || needsReload || conflictingFields.length) return
     setFormError('')
 
     if (fileInvalid) {
@@ -141,10 +205,24 @@ export default function ResourceForm() {
     let resourceId = id
 
     try {
-      if (editing) await updateResource(id, payload)
-      else resourceId = (await createResource(payload)).id
+      if (editing) {
+        const changes = Object.fromEntries(
+          Object.entries(payload).filter(([field, value]) => {
+            const previous = field === 'publication_year' ? original[field] || null : original[field]
+            return !sameValue(value, previous)
+          }),
+        )
+        const updated = await updateResource(id, { ...changes, updated_at: updatedAt })
+        if (updated?.updated_at) {
+          setUpdatedAt(updated.updated_at)
+          setOriginal(resourceValues(updated))
+        }
+      } else {
+        resourceId = (await createResource(payload)).id
+      }
     } catch (error) {
       const parsed = parseApiError(error)
+      if (editing && parsed.status === 409 && parsed.code === 'edit_conflict') setNeedsReload(true)
       setErrors(parsed.fieldErrors || {})
       setFormError(parsed.message || 'ذخیره اطلاعات انجام نشد. ورودی‌ها را بررسی کنید.')
       setSaving(false)
@@ -183,7 +261,19 @@ export default function ResourceForm() {
       <h1>{editing ? 'ویرایش منبع' : 'ثبت منبع جدید'}</h1>
       <p className="auth__note">اطلاعات منبع را وارد کنید. فایل منبع را هم می‌توانید همین‌جا بارگذاری کنید (اختیاری).</p>
       {formError && <p className="form-alert" role="alert">{formError}</p>}
-      <form className="auth resource-form" onSubmit={submit} noValidate>
+      {needsReload && (
+        <button type="button" className="btn" onClick={reloadResource} disabled={reloading}>
+          {reloading ? 'در حال بارگذاری…' : 'بارگذاری دوبارهٔ منبع'}
+        </button>
+      )}
+      {conflictingFields.length > 0 && (
+        <div>
+          <p role="alert">این فیلدها هم در فرم شما و هم در نسخهٔ سرور تغییر کرده‌اند: {conflictingFields.map((field) => FIELD_LABELS[field]).join('، ')}</p>
+          <button type="button" className="btn" onClick={useServerValues}>استفاده از مقادیر سرور برای این فیلدها</button>
+          <button type="button" className="btn" onClick={() => setConflictingFields([])}>نگه داشتن مقادیر فرم برای این فیلدها</button>
+        </div>
+      )}
+      <form className="auth resource-form" onSubmit={submit} noValidate inert={reloading}>
         <div className="field">
           <label className="field__label" htmlFor="resource-title">عنوان *</label>
           <input id="resource-title" className="field__input" value={values.title} onChange={(e) => update('title', e.target.value)} aria-invalid={Boolean(errors.title)} />
@@ -243,7 +333,7 @@ export default function ResourceForm() {
           onChange={handleFile}
           onCancel={handleFileCancel}
         />
-        <button type="submit" className="btn btn--primary btn--block" disabled={saving}>{saving ? 'در حال ذخیره…' : editing ? 'ذخیره تغییرات' : 'ثبت منبع'}</button>
+        <button type="submit" className="btn btn--primary btn--block" disabled={saving || reloading || needsReload || conflictingFields.length > 0}>{saving ? 'در حال ذخیره…' : editing ? 'ذخیره تغییرات' : 'ثبت منبع'}</button>
       </form>
     </section>
   )
