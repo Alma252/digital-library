@@ -1,8 +1,10 @@
 from datetime import timedelta
 
 from django.contrib.auth.models import AnonymousUser
+from django.contrib.postgres.search import SearchVector
 from django.core.cache import cache
 from django.core.management import call_command
+from django.db.models import Value
 from django.test import override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient, APITestCase
@@ -10,8 +12,9 @@ from rest_framework.test import APIClient, APITestCase
 from users.models import User
 
 from . import access
-from .models import AccessGrant, Author, Category, Plan, Resource, Subscription
-from .search_index import rebuild_resource_index
+from .models import AccessGrant, Author, Category, FileText, FileVersion, Plan, Resource, ResourceFile, Subscription
+from .search_index import SEARCH_CONFIG, rebuild_resource_index
+from .text_normalize import normalize_fa
 
 P = Resource.AccessPolicy
 URL = "/api/resources/"
@@ -127,12 +130,78 @@ class SearchBehaviorTests(SearchTestBase):
         self.assertEqual(page.data["total_pages"], 2)
         self.assertIn("search=", page.data["next"])
 
-    def test_in_text_is_validated_and_has_no_effect_yet(self):
+    def test_in_text_is_validated_and_metadata_remains_searchable(self):
         make("کتاب نمونه")
         self.assertEqual(self.titles({"search": "نمونه", "in_text": "true"}), ["کتاب نمونه"])
         response = self.get({"search": "نمونه", "in_text": "maybe"})
         self.assertEqual(response.status_code, 400)
         self.assertIn("in_text", response.data["errors"])
+
+
+class TextSearchTests(SearchTestBase):
+    def add_text(self, resource, text, *, current=True, state=FileVersion.ExtractionStatus.DONE,
+                 file_type="pdf"):
+        resource_file, _ = ResourceFile.objects.get_or_create(resource=resource, file_type=file_type)
+        version = FileVersion.objects.create(
+            file=resource_file, original_name=f"sample.{file_type}",
+            stored_path=f"fixtures/{resource.pk}.{file_type}", sha256="a" * 64, size=1,
+            is_current=current, extraction_status=state,
+        )
+        normalized = normalize_fa(text)
+        FileText.objects.create(
+            version=version, text=text, normalized_text=normalized, char_count=len(text),
+            search_vector=SearchVector(Value(normalized), config=SEARCH_CONFIG),
+        )
+
+    def test_text_metadata_and_both_are_reported_without_mixing_words(self):
+        self.add_text(make("متن مستقل"), "كتابخانه دانشگاه")
+        self.add_text(make("کتابخانه دانشگاه"), "متن دیگر")
+        self.add_text(make("کتابخانه دانشگاه و شهر"), "كتابخانه دانشگاه")
+        self.add_text(make("کتابخانه"), "دانشگاه")
+        split = make("دو قالب")
+        self.add_text(split, "کتابخانه")
+        self.add_text(split, "دانشگاه", file_type="epub")
+        terms = {"search": "كتابخ دانش"}
+        self.assertEqual(self.search(terms).data["count"], 2)
+        results = self.search({**terms, "in_text": "true", "ordering": "title"}).data
+        self.assertEqual(results["count"], 3)
+        self.assertEqual({row["title"]: row["matched_in"] for row in results["results"]}, {
+            "متن مستقل": ["text"], "کتابخانه دانشگاه": ["metadata"],
+            "کتابخانه دانشگاه و شهر": ["metadata", "text"],
+        })
+
+    def test_old_non_done_and_deleted_files_are_ignored(self):
+        for state in (FileVersion.ExtractionStatus.NO_TEXT, FileVersion.ExtractionStatus.FAILED):
+            self.add_text(make(state), "واژه", state=state)
+        self.add_text(make("نسخه قدیمی"), "واژه", current=False)
+        self.add_text(make("منبع حذف‌شده", is_deleted=True), "واژه")
+        self.add_text(make("منبع ناپیدا", policy=P.CONFIDENTIAL), "واژه")
+        self.add_text(make("واژه روی عنوان"), "متن دیگر", state=FileVersion.ExtractionStatus.FAILED)
+        self.assertEqual(
+            self.titles({"search": "واژه", "in_text": "true"}), ["واژه روی عنوان"],
+        )
+
+    def test_text_requires_read_and_cannot_change_rank_without_permission(self):
+        confidential = make("کتاب", policy=P.CONFIDENTIAL)
+        public = make("کتاب")
+        self.add_text(confidential, "کتاب " * 20 + "نایاب")
+        reader = make_user("text_reader")
+        grant = AccessGrant.objects.create(user=reader, resource=confidential, operation="download")
+        self.client.force_authenticate(reader)
+
+        match = {"search": "کتاب", "in_text": "true"}
+        results = self.search(match).data["results"]
+        self.assertEqual([(row["id"], row["matched_in"]) for row in results], [
+            (str(public.pk), ["metadata"]), (str(confidential.pk), ["metadata"]),
+        ])
+        self.assertEqual(self.search({**match, "search": "نایاب"}).data["count"], 0)
+
+        grant.operation = "read"
+        grant.save(update_fields=["operation"])
+        results = self.search(match).data["results"]
+        self.assertEqual(results[0]["id"], str(confidential.pk))
+        self.assertEqual(results[0]["matched_in"], ["metadata", "text"])
+        self.assertEqual(self.search({**match, "search": "نایاب"}).data["count"], 1)
 
 
 class IndexFreshnessTests(SearchTestBase):
