@@ -33,12 +33,12 @@ describe('صفحه جزئیات منبع', () => {
     expect(screen.getByText('ناشر')).toBeInTheDocument()
   })
 
-  it('منبع عمومی: هر سه عملیات برای ناشناس فعال است', async () => {
+  it('منبع عمومی: مطالعه و دانلود برای ناشناس فعال است و پیش‌نمایش غیرفعال است', async () => {
     renderDetail(id(1))
     await screen.findByRole('heading', { level: 1 })
-    for (const name of ['پیش‌نمایش', 'مطالعه آنلاین', 'دانلود']) {
-      expect(screen.getByRole('button', { name })).toBeEnabled()
-    }
+    expect(screen.getByRole('button', { name: 'مطالعه آنلاین' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'دانلود' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'پیش‌نمایش' })).toBeDisabled()
   })
 
   it('کلیک روی عملیات، پیام «بعد از آماده‌شدن API» را نشان می‌دهد', async () => {
@@ -52,6 +52,8 @@ describe('صفحه جزئیات منبع', () => {
     setTokens({ access, refresh })
     renderDetail(id(7))
     await screen.findByRole('heading', { level: 1 })
+    expect(screen.getByRole('button', { name: 'پیش‌نمایش' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'مطالعه آنلاین' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'دانلود' })).toBeDisabled()
     expect(screen.getAllByText('مجاز نیست').length).toBeGreaterThan(0)
     expect(screen.getByText(/مجوز مطالعه یا دانلود این منبع را ندارد/)).toBeInTheDocument()

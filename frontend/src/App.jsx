@@ -8,11 +8,11 @@ import ResourceDetail from "./pages/ResourceDetail";
 import ResourceList from "./pages/ResourceList";
 import ResourceForm from "./pages/ResourceForm";
 import ChangePassword from "./pages/ChangePassword.jsx";
-import ComingSoon from "./pages/ComingSoon.jsx";
 import Activity from "./pages/Activity.jsx";
 import Dashboard from "./pages/Dashboard.jsx";
 import Account from "./pages/Account.jsx";
 import Grants from "./pages/Grants.jsx";
+import Users from "./pages/Users.jsx";
 
 export default function App() {
   return (
@@ -32,7 +32,7 @@ export default function App() {
             <Route index element={<Dashboard />} />
             <Route path="account" element={<Account />} />
             <Route element={<ProtectedRoute roles={["admin"]} />}>
-              <Route path="users" element={<ComingSoon title="کاربران و نقش‌ها" />} />
+              <Route path="users" element={<Users />} />
               <Route path="grants" element={<Grants />} />
               <Route path="activity" element={<Activity />} />
             </Route>
