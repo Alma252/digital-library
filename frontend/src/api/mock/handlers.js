@@ -549,18 +549,39 @@ const toUser = (user) => ({
 // نقش‌هایی که از مسیر /users/ قابل دادن هستند؛ ارتقا به مدیر از این مسیر ممکن نیست
 const USER_ROLES = ['librarian', 'user']
 
+// نقش‌های مجاز فیلتر، مثل بک‌اند (بخش ۳)
+const FILTER_ROLES = ['admin', 'librarian', 'user']
+
+// مدیر ارشد در فیلتر admin هم می‌آید و از librarian/user بیرون می‌ماند
 export async function listUsers(params = {}) {
   await delay()
   requireAdmin(currentUser())
 
+  if (params.role && !FILTER_ROLES.includes(params.role)) {
+    throw validationError({ role: ['نقش باید admin، librarian یا user باشد.'] })
+  }
+
+  const rawActive = params.is_active
+  const hasActive = rawActive !== undefined && rawActive !== null && rawActive !== ''
+  if (hasActive && !['true', 'false'].includes(String(rawActive))) {
+    throw validationError({ is_active: ['مقدار is_active باید true یا false باشد.'] })
+  }
+
   const query = normalizeFa(params.search || '')
   const filtered = users.filter((user) => {
     if (query && !normalizeFa(user.username).includes(query) && !normalizeFa(user.email || '').includes(query)) return false
-    if (params.role && user.role !== params.role) return false
-    if (params.is_active !== undefined && params.is_active !== '' && String(user.is_active !== false) !== String(params.is_active)) return false
+    if (params.role === 'admin') {
+      if (user.role !== 'admin' && !user.is_superuser) return false
+    } else if (params.role) {
+      if (user.role !== params.role || user.is_superuser) return false
+    }
+    if (hasActive && String(user.is_active !== false) !== String(rawActive)) return false
     return true
   })
-  filtered.sort((a, b) => a.username.localeCompare(b.username) || a.id - b.id)
+  // مثل بک‌اند: -date_joined و بعد -id (تازه‌ترین اول)
+  filtered.sort(
+    (a, b) => String(b.date_joined || '').localeCompare(String(a.date_joined || '')) || b.id - a.id,
+  )
   return paginate(filtered.map(toUser), params, '/users/')
 }
 
@@ -572,22 +593,31 @@ export async function createUser(payload = {}) {
   const username = String(payload.username ?? '').trim()
   const email = String(payload.email ?? '').trim()
   const password = String(payload.password ?? '')
+  const role = payload.role ?? 'user'
   const errors = {}
 
+  // هم‌قاعده با username در بک‌اند: حداقل ۳ و حداکثر ۱۵۰ نویسه و UnicodeUsernameValidator
   if (!username) errors.username = [required]
-  else if (users.some((user) => user.username === username)) {
+  else if (username.length < 3) errors.username = ['نام کاربری باید حداقل ۳ نویسه باشد.']
+  else if (username.length > 150) errors.username = ['نام کاربری حداکثر ۱۵۰ نویسه است.']
+  else if (!/^[\p{L}\p{N}_.@+-]+$/u.test(username)) {
+    errors.username = ['نام کاربری فقط می‌تواند شامل حروف، ارقام و @ . + - _ باشد.']
+  } else if (users.some((user) => user.username === username)) {
     errors.username = ['این نام کاربری قبلاً ثبت شده است.']
   }
 
   if (!email) errors.email = [required]
   else if (!/^\S+@\S+\.\S+$/.test(email)) errors.email = ['ایمیل معتبر وارد کنید.']
-  else if (users.some((user) => user.email === email)) errors.email = ['این ایمیل قبلاً ثبت شده است.']
+  // یکتایی ایمیل به حروف بزرگ و کوچک حساس نیست (iexact)
+  else if (users.some((user) => String(user.email || '').toLowerCase() === email.toLowerCase())) {
+    errors.email = ['این ایمیل قبلاً ثبت شده است.']
+  }
 
   if (!password) errors.password = [required]
   else if (password.length < 8) errors.password = ['رمز عبور باید حداقل ۸ نویسه باشد.']
 
-  if (!USER_ROLES.includes(payload.role)) {
-    errors.role = ['نقش باید librarian یا user باشد.']
+  if (!USER_ROLES.includes(role)) {
+    errors.role = ['نقش باید librarian یا user باشد؛ ساخت یا ارتقا به مدیر از این مسیر ممکن نیست.']
   }
 
   if (Object.keys(errors).length) throw validationError(errors)
@@ -597,7 +627,7 @@ export async function createUser(payload = {}) {
     username,
     email,
     password,
-    role: payload.role,
+    role,
     is_active: true,
     date_joined: new Date().toISOString(),
     last_login: null,
@@ -618,21 +648,25 @@ export async function updateUser(id, payload = {}) {
   }
 
   if (payload.role === undefined && payload.is_active === undefined) {
-    throw validationError({ non_field_errors: ['فقط نقش یا فعال‌بودن حساب قابل تغییر است.'] })
+    throw validationError({ non_field_errors: ['حداقل یکی از role یا is_active باید ارسال شود.'] })
   }
 
   // تغییر حساب خود مدیر از این مسیر ممنوع است
   if (String(user.id) === String(admin.id)) {
-    throw validationError({ non_field_errors: ['نقش یا وضعیت حساب خودتان را نمی‌توانید تغییر دهید.'] })
+    throw validationError({
+      non_field_errors: ['مدیر نمی‌تواند نقش یا وضعیت حساب خودش را تغییر دهد.'],
+    })
   }
 
   // حساب superuser با نقش admin دیده می‌شود ولی اینجا تغییرپذیر نیست
   if (user.is_superuser) {
-    throw validationError({ non_field_errors: ['حساب superuser از این مسیر تغییرپذیر نیست.'] })
+    throw validationError({ non_field_errors: ['حساب مدیر ارشد از این مسیر قابل تغییر نیست.'] })
   }
 
   if (payload.role !== undefined && !USER_ROLES.includes(payload.role)) {
-    throw validationError({ role: ['نقش باید librarian یا user باشد.'] })
+    throw validationError({
+      role: ['نقش باید librarian یا user باشد؛ ساخت یا ارتقا به مدیر از این مسیر ممکن نیست.'],
+    })
   }
 
   const roleChanges = payload.role !== undefined && payload.role !== user.role
@@ -641,17 +675,12 @@ export async function updateUser(id, payload = {}) {
     (item) => item.role === 'admin' && item.is_active !== false && item.id !== user.id,
   )
 
-  // تغییر نقش یا غیرفعال‌کردن آخرین مدیر فعال ← ۴۰۹ last_admin
-  if (roleChanges && user.role === 'admin' && otherActiveAdmins.length === 0) {
+  // تغییر نقش یا غیرفعال‌کردن آخرین مدیر فعال ← ۴۰۹ last_admin، با پیام بک‌اند
+  const lastAdmin = otherActiveAdmins.length === 0 && user.role === 'admin'
+  if (lastAdmin && (roleChanges || deactivates)) {
     throw apiError(409, {
       code: 'last_admin',
-      message: 'این کاربر آخرین مدیر فعال است؛ نقش او را نمی‌شود عوض کرد.',
-    })
-  }
-  if (deactivates && user.role === 'admin' && otherActiveAdmins.length === 0) {
-    throw apiError(409, {
-      code: 'last_admin',
-      message: 'این کاربر آخرین مدیر فعال است؛ او را نمی‌شود غیرفعال کرد.',
+      message: 'آخرین مدیر فعال را نمی‌شود تنزل داد یا غیرفعال کرد.',
     })
   }
 

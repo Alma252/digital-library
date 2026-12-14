@@ -39,6 +39,32 @@ describe('پنل کاربران و نقش‌ها (F5)', () => {
     expect(within(row).getByText('حساب خودتان')).toBeInTheDocument()
   })
 
+  it('ردیف superuser هم مثل حساب خود مدیر بسته است', async () => {
+    signInAs(1)
+    renderUsers()
+
+    const row = (await screen.findByText('superadmin@example.com')).closest('tr')
+    expect(within(row).getByRole('combobox', { name: 'نقش superadmin' })).toBeDisabled()
+    expect(within(row).getByRole('button', { name: 'غیرفعال کردن superadmin' })).toBeDisabled()
+    expect(within(row).getByText('حساب مدیر از این مسیر تغییرپذیر نیست')).toBeInTheDocument()
+  })
+
+  it('قاعده‌ی رمز سمت فرانت تکرار نمی‌شود و خطای سرور زیر فیلد می‌آید', async () => {
+    signInAs(1)
+    const user = userEvent.setup()
+    renderUsers()
+
+    await user.click(await screen.findByRole('button', { name: 'ساخت کاربر جدید' }))
+    const form = screen.getByRole('button', { name: 'ساخت کاربر' }).closest('form')
+    await user.type(within(form).getByLabelText(/نام کاربری/), 'shortpass')
+    await user.type(within(form).getByLabelText(/ایمیل/), 'shortpass@example.com')
+    await user.type(within(form).getByLabelText(/رمز عبور/), '123')
+    await user.click(within(form).getByRole('button', { name: 'ساخت کاربر' }))
+
+    // پیام از سرور (mock) می‌آید، نه از یک قاعده‌ی تکراری در فرم
+    expect(await within(form).findByText('رمز عبور باید حداقل ۸ نویسه باشد.')).toBeInTheDocument()
+  })
+
   it('غیرفعال‌کردن با تأیید نام کاربر انجام می‌شود و انصراف چیزی را عوض نمی‌کند', async () => {
     signInAs(1)
     const user = userEvent.setup()

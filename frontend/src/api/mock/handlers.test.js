@@ -518,6 +518,36 @@ describe('mock: فهرست کاربران (بخش ۳ قرارداد ۲.۰)', () 
     )
     clearTokens()
   })
+
+  it('ترتیب مثل بک‌اند است: -date_joined و بعد -id', async () => {
+    await loginAs('admin', 'admin1234')
+    const data = await mock.listUsers({ page_size: 50 })
+    const dates = data.results.map((item) => item.date_joined)
+    const defined = dates.filter(Boolean)
+    expect(defined).toEqual([...defined].sort().reverse())
+    // کاربر بدون تاریخ عضویت آخر می‌آید
+    const firstNull = dates.indexOf(null)
+    if (firstNull !== -1) expect(dates.slice(firstNull).every((value) => value === null)).toBe(true)
+    const ids = data.results.map((item) => item.id)
+    for (let i = 1; i < ids.length; i += 1) {
+      if (dates[i] && dates[i] === dates[i - 1]) expect(ids[i]).toBeLessThan(ids[i - 1])
+    }
+    // قدیمی‌ترین عضو آخر می‌آید (حساب superuser)، پیش از کاربرهای بدون تاریخ
+    expect(data.results.map((item) => item.username)).toContain('superadmin')
+    clearTokens()
+  })
+
+  it('فیلتر role و is_active نامعتبر ← ۴۰۰ زیر همان کلید', async () => {
+    await loginAs('admin', 'admin1234')
+    const role = await failure(() => mock.listUsers({ role: 'boss' }))
+    expect(role.status).toBe(400)
+    expect(role.fieldErrors.role).toBeTruthy()
+
+    const active = await failure(() => mock.listUsers({ is_active: 'maybe' }))
+    expect(active.status).toBe(400)
+    expect(active.fieldErrors.is_active).toBeTruthy()
+    clearTokens()
+  })
 })
 
 describe('mock: ساخت و تغییر کاربر (بخش ۳ قرارداد ۲.۰)', () => {
@@ -557,11 +587,11 @@ describe('mock: ساخت و تغییر کاربر (بخش ۳ قرارداد ۲.�
 
     const self = await failure(() => mock.updateUser(1, { is_active: false }))
     expect(self.status).toBe(400)
-    expect(self.formErrors.join(' ')).toContain('حساب خودتان')
+    expect(self.formErrors.join(' ')).toContain('حساب خودش')
 
     const superuser = await failure(() => mock.updateUser(4, { role: 'librarian' }))
     expect(superuser.status).toBe(400)
-    expect(superuser.formErrors.join(' ')).toContain('superuser')
+    expect(superuser.formErrors.join(' ')).toContain('مدیر ارشد')
     clearTokens()
   })
 
@@ -579,6 +609,39 @@ describe('mock: ساخت و تغییر کاربر (بخش ۳ قرارداد ۲.�
 
     const active = await mock.updateUser(2, { role: 'librarian', is_active: true })
     expect(active).toMatchObject({ role: 'librarian', is_active: true })
+    clearTokens()
+  })
+
+  it('قواعد نام کاربری و ایمیل مثل بک‌اند: طول، نویسه‌های مجاز و iexact', async () => {
+    await loginAs('admin', 'admin1234')
+
+    const short = await failure(() =>
+      mock.createUser({ username: 'ab', email: 'ab@example.com', password: 'password12', role: 'user' }),
+    )
+    expect(short.fieldErrors.username).toBeTruthy()
+
+    const badChars = await failure(() =>
+      mock.createUser({ username: 'bad name', email: 'bad@example.com', password: 'password12', role: 'user' }),
+    )
+    expect(badChars.fieldErrors.username).toBeTruthy()
+
+    const upperEmail = await failure(() =>
+      mock.createUser({ username: 'fresh1', email: 'ADMIN@EXAMPLE.COM', password: 'password12', role: 'user' }),
+    )
+    expect(upperEmail.fieldErrors.email).toBe('این ایمیل قبلاً ثبت شده است.')
+
+    const pacman = await mock.createUser({
+      username: 'کاربر.تازه', email: 'taze@example.com', password: 'password12', role: 'user',
+    })
+    expect(pacman.username).toBe('کاربر.تازه')
+    clearTokens()
+  })
+
+  it('بدنه‌ی خالی پیام بک‌اند را می‌دهد', async () => {
+    await loginAs('admin', 'admin1234')
+    const empty = await failure(() => mock.updateUser(2, {}))
+    expect(empty.status).toBe(400)
+    expect(empty.formErrors.join(' ')).toContain('حداقل یکی از role یا is_active')
     clearTokens()
   })
 

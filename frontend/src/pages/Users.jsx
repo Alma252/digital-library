@@ -190,12 +190,12 @@ export default function Users() {
     event.preventDefault()
     setFormError(null)
 
+    // فقط خالی‌بودن فیلدها اینجا سنجیده می‌شود؛ قواعد رمز و ایمیل سمت سرور است
+    // و پیام خود سرور زیر همان فیلد نمایش داده می‌شود.
     const errors = {}
     if (!form.username.trim()) errors.username = 'نام کاربری را وارد کنید.'
     if (!form.email.trim()) errors.email = 'ایمیل را وارد کنید.'
-    else if (!/^\S+@\S+\.\S+$/.test(form.email.trim())) errors.email = 'ایمیل معتبر وارد کنید.'
     if (!form.password) errors.password = 'رمز عبور را وارد کنید.'
-    else if (form.password.length < 8) errors.password = 'رمز عبور باید حداقل ۸ نویسه باشد.'
     if (Object.keys(errors).length) {
       setLocalErrors(errors)
       return
@@ -336,7 +336,9 @@ export default function Users() {
               {fieldErrors.password ? (
                 <p className="field__error">{fieldErrors.password}</p>
               ) : (
-                <p className="field__hint">حداقل ۸ نویسه. رمز در هیچ پاسخی نمایش داده نمی‌شود.</p>
+                <p className="field__hint">
+                  قواعد امنیتی رمز (طول و رمز رایج) را سرور بررسی می‌کند. رمز در هیچ پاسخی نمایش داده نمی‌شود.
+                </p>
               )}
             </div>
 
@@ -496,7 +498,10 @@ export default function Users() {
               <tbody>
                 {users.map((user) => {
                   const isSelf = user.id === selfId
-                  const locked = isSelf
+                  // پاسخ /users/ فیلد is_superuser ندارد؛ پس هر ردیف مدیر از این مسیر بسته می‌ماند.
+                  // این کار ردیف حساب خود مدیر و حساب superuser را هم می‌بندد.
+                  const isAdminRow = user.role === 'admin'
+                  const locked = isSelf || isAdminRow
                   return (
                     <tr key={user.id}>
                       <td>
@@ -529,6 +534,9 @@ export default function Users() {
                           ))}
                         </select>
                         {isSelf && <span className="user-hint">حساب خودتان</span>}
+                        {!isSelf && isAdminRow && (
+                          <span className="user-hint">حساب مدیر از این مسیر تغییرپذیر نیست</span>
+                        )}
                       </td>
                       <td>
                         <span className={`user-state user-state--${user.is_active ? 'active' : 'inactive'}`}>
