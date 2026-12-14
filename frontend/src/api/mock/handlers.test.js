@@ -136,14 +136,32 @@ describe('mock: وضعیت دسترسی (SRCH-12، ACL)', () => {
     expect(status('confidential')).toEqual(new Set())
   })
 
-  it('کاربر واردشده: registered ← full و subscription ← none (طرح اشتراک در mock نیست)', async () => {
+  it('کاربر واردشده: registered ← full، subscription ← none و restricted با grant ← partial', async () => {
     await loginAs('user', 'user1234')
     const { results } = await mock.listResources({ page_size: 50 })
     const status = (policy) => new Set(results.filter((item) => item.access_policy === policy).map((item) => item.access_status))
     expect(status('registered')).toEqual(new Set(['full']))
     expect(status('subscription')).toEqual(new Set(['none']))
-    expect(status('restricted')).toEqual(new Set())
+    expect(status('restricted')).toEqual(new Set(['partial']))
     expect(status('confidential')).toEqual(new Set())
+    clearTokens()
+  })
+
+  it('subscriber_demo: منبع اشتراکی full و منبع محرمانه با view_info دیده می‌شود ولی none', async () => {
+    await loginAs('subscriber_demo', 'demo1234')
+    const { results } = await mock.listResources({ page_size: 50 })
+    const find = (id) => results.find((item) => item.id === id)
+    expect(find('00000000-0000-4000-8000-000000000007')).toMatchObject({ access_status: 'full' })
+    expect(find('00000000-0000-4000-8000-000000000012')).toMatchObject({ access_status: 'none' })
+    clearTokens()
+  })
+
+  it('فیلتر accessible فقط منابعی را نگه می‌دارد که read یا download دارند', async () => {
+    await loginAs('subscriber_demo', 'demo1234')
+    const { results } = await mock.listResources({ page_size: 50, accessible: 'true' })
+    const ids = results.map((item) => item.id)
+    expect(ids).toContain('00000000-0000-4000-8000-000000000007')
+    expect(ids).not.toContain('00000000-0000-4000-8000-000000000012')
     clearTokens()
   })
 
@@ -159,7 +177,7 @@ describe('mock: جزئیات منبع', () => {
   it('شکل پاسخ شامل permissions، files و categories است', async () => {
     const { results } = await mock.listResources({})
     const detail = await mock.getResource(results[0].id)
-    expect(detail.permissions).toEqual({ preview: true, read: true, download: true })
+    expect(detail.permissions).toEqual({ preview: false, read: true, download: true })
     expect(detail.files[0]).toMatchObject({ processing_status: 'ready' })
     expect(Array.isArray(detail.categories)).toBe(true)
     expect(detail).not.toHaveProperty('category')
@@ -173,9 +191,16 @@ describe('mock: جزئیات منبع', () => {
     expect((await failure(() => mock.getResource('nope'))).status).toBe(404)
   })
 
-  it('منبع restricted/confidential برای کاربر عادی 404 است', async () => {
+  it('restricted با grant فقط read دیده می‌شود ولی دانلود ندارد', async () => {
     await loginAs('user', 'user1234')
-    expect((await failure(() => mock.getResource('00000000-0000-4000-8000-000000000010'))).status).toBe(404)
+    const detail = await mock.getResource('00000000-0000-4000-8000-000000000010')
+    expect(detail.access_status).toBe('partial')
+    expect(detail.permissions).toEqual({ preview: false, read: true, download: false })
+    clearTokens()
+  })
+
+  it('confidential بدون grant معتبر برای کاربر عادی 404 است', async () => {
+    await loginAs('user', 'user1234')
     expect((await failure(() => mock.getResource('00000000-0000-4000-8000-000000000012'))).status).toBe(404)
     clearTokens()
   })
@@ -186,6 +211,10 @@ describe('mock: جزئیات منبع', () => {
     expect(detail.access_status).toBe('none')
     expect(detail.permissions).toEqual({ preview: false, read: false, download: false })
     clearTokens()
+  })
+
+  it('منبع subscription برای مهمان 404 است', async () => {
+    expect((await failure(() => mock.getResource('00000000-0000-4000-8000-000000000007'))).status).toBe(404)
   })
 })
 
@@ -393,7 +422,7 @@ describe('mock: مجوز اختصاصی (بخش ۲ قرارداد ۲.۰)', () =>
     await loginAs('admin', 'admin1234')
     const data = await mock.listGrants({})
 
-    expect(data).toMatchObject({ count: 4, page: 1, page_size: 10, total_pages: 1 })
+    expect(data).toMatchObject({ count: 8, page: 1, page_size: 10, total_pages: 1 })
     expect(Object.keys(data.results[0]).sort()).toEqual(
       ['created_at', 'granted_by', 'grantee', 'id', 'operation', 'revoked_at', 'state', 'target', 'valid_from', 'valid_until'].sort(),
     )
@@ -516,6 +545,57 @@ describe('mock: فهرست کاربران (بخش ۳ قرارداد ۲.۰)', () 
     expect(data.results.map((item) => item.username)).toEqual(
       expect.arrayContaining(['admin', 'librarian', 'user']),
     )
+    clearTokens()
+  })
+})
+
+describe('mock: شبیه‌سازی مجوز و اشتراک برای access_status', () => {
+  const subscriptionId = '00000000-0000-4000-8000-000000000007'
+  const confidentialId = '00000000-0000-4000-8000-000000000012'
+
+  it('subscriber_demo با اشتراک فعال پوشش‌دهنده: full', async () => {
+    await loginAs('subscriber_demo', 'demo1234')
+    const detail = await mock.getResource(subscriptionId)
+    expect(detail.access_status).toBe('full')
+    expect(detail.permissions).toEqual({ preview: false, read: true, download: true })
+    clearTokens()
+  })
+
+  it('subscriber_demo با grant فقط view_info: دیده می‌شود ولی none', async () => {
+    await loginAs('subscriber_demo', 'demo1234')
+    const detail = await mock.getResource(confidentialId)
+    expect(detail.access_status).toBe('none')
+    expect(detail.permissions).toEqual({ preview: false, read: false, download: false })
+    clearTokens()
+  })
+
+  it('restricted_demo با grant فقط read: partial', async () => {
+    await loginAs('restricted_demo', 'demo1234')
+    const detail = await mock.getResource(confidentialId)
+    expect(detail.access_status).toBe('partial')
+    expect(detail.permissions).toEqual({ preview: false, read: true, download: false })
+    clearTokens()
+  })
+
+  it('restricted_demo بدون اشتراک پوشش‌دهنده: subscription دیده می‌شود ولی none', async () => {
+    await loginAs('restricted_demo', 'demo1234')
+    const detail = await mock.getResource(subscriptionId)
+    expect(detail.access_status).toBe('none')
+    expect(detail.permissions).toEqual({ preview: false, read: false, download: false })
+    clearTokens()
+  })
+
+  it('restricted_demo با دو grant جدا read و download روی یک منبع محرمانه: full', async () => {
+    await loginAs('restricted_demo', 'demo1234')
+    const detail = await mock.getResource('00000000-0000-4000-8000-000000000025')
+    expect(detail.access_status).toBe('full')
+    expect(detail.permissions).toEqual({ preview: false, read: true, download: true })
+    clearTokens()
+  })
+
+  it('اشتراک فعال، منبع محرمانه بدون grant را باز نمی‌کند: 404', async () => {
+    await loginAs('subscriber_demo', 'demo1234')
+    expect((await failure(() => mock.getResource('00000000-0000-4000-8000-000000000025'))).status).toBe(404)
     clearTokens()
   })
 })

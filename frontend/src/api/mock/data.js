@@ -1,9 +1,11 @@
-// داده ساختگی. شکل همه چیز دقیقاً مطابق docs/api-contract.md (نسخه ۱.۲) است.
+// داده ساختگی. شکل همه چیز دقیقاً مطابق docs/api-contract.md (نسخه ۲.۰) است.
 
 export const users = [
   { id: 1, username: 'admin', email: 'admin@example.com', password: 'admin1234', role: 'admin', is_active: true, date_joined: '2026-09-01T08:00:00Z', last_login: '2026-12-10T08:00:00Z' },
   { id: 2, username: 'librarian', email: 'librarian@example.com', password: 'lib12345', role: 'librarian', is_active: true, date_joined: '2026-09-05T08:00:00Z', last_login: '2026-12-08T08:00:00Z' },
   { id: 3, username: 'user', email: 'user@example.com', password: 'user1234', role: 'user', is_active: true, date_joined: '2026-10-01T08:00:00Z', last_login: null },
+  { id: 4, username: 'subscriber_demo', email: 'subscriber_demo@example.com', password: 'demo1234', role: 'user', is_active: true, date_joined: '2026-10-05T08:00:00Z', last_login: null },
+  { id: 5, username: 'restricted_demo', email: 'restricted_demo@example.com', password: 'demo1234', role: 'user', is_active: true, date_joined: '2026-10-07T08:00:00Z', last_login: null },
 ]
 
 export const categories = [
@@ -96,7 +98,7 @@ const daysFromNow = (days) => new Date(Date.now() + days * 24 * 60 * 60 * 1000).
 
 // مجوزهای اختصاصی نمونه (بخش ۲ قرارداد). شناسه‌ها تخت ذخیره می‌شوند و
 // handlers آن‌ها را به شکل grantee/target خوانا برمی‌گرداند، مثل بک‌اند.
-// مجوز ۵ منقضی، ۴ زمان‌بندی‌شده، ۳ فعال و ۲ لغوشده است.
+// مجوز ۵ منقضی، ۴ زمان‌بندی‌شده، ۲ لغوشده و ۳/۶/۷/۸/۹ فعال‌اند.
 export const grants = [
   {
     id: 5,
@@ -150,6 +152,66 @@ export const grants = [
     granted_by: 1,
     created_at: daysFromNow(-25),
   },
+  {
+    id: 6,
+    user_id: 5,
+    group_id: null,
+    resource_id: resourceId(12),
+    category_id: null,
+    operation: 'read',
+    valid_from: null,
+    valid_until: daysFromNow(30),
+    revoked_at: null,
+    granted_by: 1,
+    created_at: daysFromNow(-12),
+  },
+  {
+    id: 7,
+    user_id: 4,
+    group_id: null,
+    resource_id: resourceId(12),
+    category_id: null,
+    operation: 'view_info',
+    valid_from: null,
+    valid_until: daysFromNow(30),
+    revoked_at: null,
+    granted_by: 1,
+    created_at: daysFromNow(-13),
+  },
+  // دو مجوز جدا روی یک منبع محرمانه دیگر ← read و download با هم، access_status = full
+  {
+    id: 8,
+    user_id: 5,
+    group_id: null,
+    resource_id: resourceId(25),
+    category_id: null,
+    operation: 'read',
+    valid_from: null,
+    valid_until: daysFromNow(30),
+    revoked_at: null,
+    granted_by: 1,
+    created_at: daysFromNow(-11),
+  },
+  {
+    id: 9,
+    user_id: 5,
+    group_id: null,
+    resource_id: resourceId(25),
+    category_id: null,
+    operation: 'download',
+    valid_from: null,
+    valid_until: daysFromNow(30),
+    revoked_at: null,
+    granted_by: 1,
+    created_at: daysFromNow(-14),
+  },
+]
+
+// پوشش طرح‌ها برای شبیه‌سازی اشتراک؛ بک‌اند همین را از Plan.covered_categories می‌خواند.
+export const plans = [
+  { id: 1, name: 'طرح ماهانه', is_active: true, category_ids: [1], resource_ids: [] },
+  { id: 2, name: 'طرح سالانه', is_active: true, category_ids: [2], resource_ids: [] },
+  { id: 3, name: 'طرح اشتراک پژوهش', is_active: true, category_ids: [5], resource_ids: [] },
 ]
 
 export const subscriptions = [
@@ -158,23 +220,31 @@ export const subscriptions = [
     user_id: 3,
     plan: { id: 1, name: 'طرح ماهانه' },
     status: 'active',
-    start_date: '2026-11-21T00:00:00Z',
-    end_date: '2026-12-21T00:00:00Z',
+    start_date: daysFromNow(-10),
+    end_date: daysFromNow(20),
   },
   {
     id: 5,
     user_id: 3,
     plan: { id: 2, name: 'طرح سالانه' },
     status: 'active',
-    start_date: '2025-01-01T00:00:00Z',
-    end_date: '2026-01-01T00:00:00Z',
+    start_date: daysFromNow(-400),
+    end_date: daysFromNow(-30),
   },
   {
     id: 8,
     user_id: 1,
     plan: { id: 2, name: 'طرح سالانه' },
     status: 'active',
-    start_date: '2026-06-01T00:00:00Z',
-    end_date: '2027-06-01T00:00:00Z',
+    start_date: daysFromNow(-100),
+    end_date: daysFromNow(265),
+  },
+  {
+    id: 9,
+    user_id: 4,
+    plan: { id: 3, name: 'طرح اشتراک پژوهش' },
+    status: 'active',
+    start_date: daysFromNow(-5),
+    end_date: daysFromNow(25),
   },
 ]

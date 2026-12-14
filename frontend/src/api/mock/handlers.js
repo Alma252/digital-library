@@ -1,6 +1,6 @@
 import { normalizeFa } from '../../utils/normalizeFa.js'
 import { getAccessToken } from '../tokens.js'
-import { authors, categories, grants, groups, resources, subscriptions, users } from './data.js'
+import { authors, categories, grants, groups, plans, resources, subscriptions, users } from './data.js'
 
 // ───────── ابزارها ─────────
 
@@ -25,8 +25,69 @@ function currentUser() {
 
 const isStaff = (user) => user?.role === 'admin' || user?.role === 'librarian'
 
-// mock طرح اشتراک و مجوز اختصاصی ندارد؛ پس subscription برای کاربر واردشده دیده می‌شود
-// ولی دسترسی خواندن/دانلود ندارد و restricted/confidential فقط برای کتابدار/مدیر دیده می‌شود.
+// مثل AccessContext بک‌اند: فقط مجوزهای فعال (لغونشده، منقضی یا زمان‌بندی‌نشده) شمرده می‌شوند.
+const isActiveGrant = (grant, now) => {
+  if (grant.revoked_at) return false
+  if (grant.valid_from && new Date(grant.valid_from) > now) return false
+  if (grant.valid_until && new Date(grant.valid_until) <= now) return false
+  return true
+}
+
+function activeGrants(user) {
+  if (!user || isStaff(user)) return []
+  const now = new Date()
+  const groupIds = user.group_ids || []
+  return grants.filter(
+    (grant) =>
+      isActiveGrant(grant, now) &&
+      (grant.user_id === user.id || (grant.group_id != null && groupIds.includes(grant.group_id))),
+  )
+}
+
+function grantMatches(grant, resource) {
+  if (grant.resource_id === resource.id) return true
+  const categoryIds = resource.categories.map((category) => category.id)
+  return grant.category_id != null && categoryIds.includes(grant.category_id)
+}
+
+function hasGrant(user, resource, operation) {
+  return activeGrants(user).some(
+    (grant) => grant.operation === operation && grantMatches(grant, resource),
+  )
+}
+
+function hasAnyGrant(user, resource) {
+  return activeGrants(user).some((grant) => grantMatches(grant, resource))
+}
+
+// اشتراک فعال فقط وقتی پوشش می‌دهد که طرحش همان منبع یا یکی از دسته‌های منبع را داشته باشد.
+function hasSubscription(resource, user) {
+  if (!user || isStaff(user)) return false
+  const now = new Date()
+  const planIds = new Set(
+    subscriptions
+      .filter(
+        (sub) =>
+          sub.user_id === user.id &&
+          sub.status === 'active' &&
+          new Date(sub.start_date) <= now &&
+          new Date(sub.end_date) > now,
+      )
+      .map((sub) => sub.plan.id),
+  )
+  if (planIds.size === 0) return false
+  const categoryIds = resource.categories.map((category) => category.id)
+  return plans.some(
+    (plan) =>
+      planIds.has(plan.id) &&
+      plan.is_active !== false &&
+      ((plan.resource_ids || []).includes(resource.id) ||
+        (plan.category_ids || []).some((id) => categoryIds.includes(id))),
+  )
+}
+
+// دیدن منبع جدا از اجازه‌ی عملیات است: هر grant معتبر، restricted/confidential را قابل دیدن
+// می‌کند، ولی فقط عملیات همان grant را باز می‌کند.
 function canSee(resource, user) {
   if (resource.is_deleted) return false
   if (isStaff(user)) return true
@@ -34,21 +95,39 @@ function canSee(resource, user) {
   const policy = resource.access_policy
   if (policy === 'public') return true
   if (policy === 'registered' || policy === 'subscription') return Boolean(user)
+  if (policy === 'restricted' || policy === 'confidential') {
+    return Boolean(user) && hasAnyGrant(user, resource)
+  }
   return false
 }
 
-function accessStatus(resource, user) {
-  if (isStaff(user)) return 'full'
+function allows(resource, user, operation) {
+  if (operation === 'preview' || !canSee(resource, user)) return false
+  if (isStaff(user)) return true
+  if (hasGrant(user, resource, operation)) return true
   const policy = resource.access_policy
-  if (policy === 'public') return 'full'
-  if (policy === 'registered') return user ? 'full' : 'none'
+  if (policy === 'public') return true
+  if (policy === 'registered') return Boolean(user)
+  if (policy === 'subscription') return Boolean(user) && hasSubscription(resource, user)
+  return false
+}
+
+function permissionsFor(resource, user) {
+  return {
+    preview: false,
+    read: allows(resource, user, 'read'),
+    download: allows(resource, user, 'download'),
+  }
+}
+
+function statusFromPermissions({ read, download }) {
+  if (read && download) return 'full'
+  if (read || download) return 'partial'
   return 'none'
 }
 
-function permissionsFor(status) {
-  if (status === 'full') return { preview: true, read: true, download: true }
-  if (status === 'partial') return { preview: true, read: false, download: false }
-  return { preview: false, read: false, download: false }
+function accessStatus(resource, user) {
+  return statusFromPermissions(permissionsFor(resource, user))
 }
 
 function toListItem(resource, user) {
@@ -68,9 +147,13 @@ function toListItem(resource, user) {
 }
 
 function toDetail(resource, user) {
-  const status = accessStatus(resource, user)
+  const permissions = permissionsFor(resource, user)
   const { file_type: _fileType, ...rest } = resource
-  return { ...rest, access_status: status, permissions: permissionsFor(status) }
+  return {
+    ...rest,
+    access_status: statusFromPermissions(permissions),
+    permissions,
+  }
 }
 
 // ───────── منابع ─────────
