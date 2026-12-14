@@ -1,11 +1,17 @@
-// داده ساختگی. شکل همه چیز دقیقاً مطابق docs/api-contract.md (نسخه ۱.۲) است.
+// داده ساختگی. شکل همه چیز دقیقاً مطابق docs/api-contract.md (نسخه ۲.۰) است.
 
+// این کاربران داده‌ی نمونه‌ی mock هستند و با حساب‌های دموی بک‌اند (admin_demo، librarian_demo،
+// user_demo و subscriber_demo با رمز Demo@12345 در seed_demo) یکی نیستند؛ رمز آن‌ها همان است
+// که در فیلد password آمده و ستون «رمز» page‌ی ورود هم همین را نشان می‌دهد.
 export const users = [
   { id: 1, username: 'admin', email: 'admin@example.com', password: 'admin1234', role: 'admin', is_active: true, date_joined: '2026-09-01T08:00:00Z', last_login: '2026-12-10T08:00:00Z' },
   { id: 2, username: 'librarian', email: 'librarian@example.com', password: 'lib12345', role: 'librarian', is_active: true, date_joined: '2026-09-05T08:00:00Z', last_login: '2026-12-08T08:00:00Z' },
   { id: 3, username: 'user', email: 'user@example.com', password: 'user1234', role: 'user', is_active: true, date_joined: '2026-10-01T08:00:00Z', last_login: null },
+  // مثل seed واقعی، subscriber_demo عضو گروه «پژوهشگران» (id 1) است؛ grant و اشتراک نمونه به همین id 4 و 5 بسته‌اند
+  { id: 4, username: 'subscriber_demo', email: 'subscriber_demo@example.com', password: 'demo1234', role: 'user', is_active: true, group_ids: [1], date_joined: '2026-10-05T08:00:00Z', last_login: null },
+  { id: 5, username: 'restricted_demo', email: 'restricted_demo@example.com', password: 'demo1234', role: 'user', is_active: true, date_joined: '2026-10-07T08:00:00Z', last_login: null },
   // حساب superuser مثل بک‌اند با نقش admin نمایش داده می‌شود و از مسیر /users/ تغییرپذیر نیست
-  { id: 4, username: 'superadmin', email: 'superadmin@example.com', password: 'super12345', role: 'admin', is_active: true, is_superuser: true, date_joined: '2026-08-20T08:00:00Z', last_login: '2026-12-01T08:00:00Z' },
+  { id: 6, username: 'superadmin', email: 'superadmin@example.com', password: 'super12345', role: 'admin', is_active: true, is_superuser: true, date_joined: '2026-08-20T08:00:00Z', last_login: '2026-12-01T08:00:00Z' },
 ]
 
 export const categories = [
@@ -98,7 +104,7 @@ const daysFromNow = (days) => new Date(Date.now() + days * 24 * 60 * 60 * 1000).
 
 // مجوزهای اختصاصی نمونه (بخش ۲ قرارداد). شناسه‌ها تخت ذخیره می‌شوند و
 // handlers آن‌ها را به شکل grantee/target خوانا برمی‌گرداند، مثل بک‌اند.
-// مجوز ۵ منقضی، ۴ زمان‌بندی‌شده، ۳ فعال و ۲ لغوشده است.
+// مجوز ۵ منقضی، ۲ لغوشده، ۱۰ زمان‌بندی‌شده و بقیه فعال‌اند.
 export const grants = [
   {
     id: 5,
@@ -120,7 +126,7 @@ export const grants = [
     resource_id: null,
     category_id: 4,
     operation: 'read',
-    valid_from: daysFromNow(60),
+    valid_from: null,
     valid_until: null,
     revoked_at: null,
     granted_by: 1,
@@ -152,31 +158,114 @@ export const grants = [
     granted_by: 1,
     created_at: daysFromNow(-25),
   },
+  {
+    id: 6,
+    user_id: 5,
+    group_id: null,
+    resource_id: resourceId(12),
+    category_id: null,
+    operation: 'read',
+    valid_from: null,
+    valid_until: daysFromNow(30),
+    revoked_at: null,
+    granted_by: 1,
+    created_at: daysFromNow(-12),
+  },
+  {
+    id: 7,
+    user_id: 4,
+    group_id: null,
+    resource_id: resourceId(12),
+    category_id: null,
+    operation: 'view_info',
+    valid_from: null,
+    valid_until: daysFromNow(30),
+    revoked_at: null,
+    granted_by: 1,
+    created_at: daysFromNow(-13),
+  },
+  // دو مجوز جدا روی یک منبع محرمانه دیگر ← read و download با هم، access_status = full
+  {
+    id: 8,
+    user_id: 5,
+    group_id: null,
+    resource_id: resourceId(25),
+    category_id: null,
+    operation: 'read',
+    valid_from: null,
+    valid_until: daysFromNow(30),
+    revoked_at: null,
+    granted_by: 1,
+    created_at: daysFromNow(-11),
+  },
+  {
+    id: 9,
+    user_id: 5,
+    group_id: null,
+    resource_id: resourceId(25),
+    category_id: null,
+    operation: 'download',
+    valid_from: null,
+    valid_until: daysFromNow(30),
+    revoked_at: null,
+    granted_by: 1,
+    created_at: daysFromNow(-14),
+  },
+  // مجوز زمان‌بندی‌شده: تا valid_from نرسیده اثری ندارد
+  {
+    id: 10,
+    user_id: 4,
+    group_id: null,
+    resource_id: resourceId(12),
+    category_id: null,
+    operation: 'download',
+    valid_from: daysFromNow(20),
+    valid_until: null,
+    revoked_at: null,
+    granted_by: 1,
+    created_at: daysFromNow(-90),
+  },
+]
+
+// پوشش طرح‌ها برای شبیه‌سازی اشتراک؛ بک‌اند همین را از Plan.covered_categories می‌خواند.
+// تنها منبع نام و پوشش طرح‌ها همین آرایه است؛ اشتراک‌ها فقط plan_id را نگه می‌دارند.
+export const plans = [
+  { id: 1, name: 'طرح ماهانه', is_active: true, category_ids: [1], resource_ids: [] },
+  { id: 2, name: 'طرح سالانه', is_active: true, category_ids: [2], resource_ids: [] },
+  { id: 3, name: 'طرح اشتراک پژوهش', is_active: true, category_ids: [5], resource_ids: [] },
 ]
 
 export const subscriptions = [
   {
     id: 7,
     user_id: 3,
-    plan: { id: 1, name: 'طرح ماهانه' },
+    plan_id: 1,
     status: 'active',
-    start_date: '2026-11-21T00:00:00Z',
-    end_date: '2026-12-21T00:00:00Z',
+    start_date: daysFromNow(-10),
+    end_date: daysFromNow(20),
   },
   {
     id: 5,
     user_id: 3,
-    plan: { id: 2, name: 'طرح سالانه' },
+    plan_id: 2,
     status: 'active',
-    start_date: '2025-01-01T00:00:00Z',
-    end_date: '2026-01-01T00:00:00Z',
+    start_date: daysFromNow(-400),
+    end_date: daysFromNow(-30),
   },
   {
     id: 8,
     user_id: 1,
-    plan: { id: 2, name: 'طرح سالانه' },
+    plan_id: 2,
     status: 'active',
-    start_date: '2026-06-01T00:00:00Z',
-    end_date: '2027-06-01T00:00:00Z',
+    start_date: daysFromNow(-100),
+    end_date: daysFromNow(265),
+  },
+  {
+    id: 9,
+    user_id: 4,
+    plan_id: 3,
+    status: 'active',
+    start_date: daysFromNow(-5),
+    end_date: daysFromNow(25),
   },
 ]
