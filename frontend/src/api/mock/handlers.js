@@ -1,7 +1,7 @@
 import { normalizeFa } from '../../utils/normalizeFa.js'
 import { getAccessToken } from '../tokens.js'
 import { COMMON_PASSWORDS } from './common-passwords.js'
-import { authors, categories, grants, groups, plans, resources, subscriptions, users } from './data.js'
+import { activityLog, authors, categories, grants, groups, plans, resources, subscriptions, users } from './data.js'
 
 // ───────── ابزارها ─────────
 
@@ -1051,6 +1051,116 @@ export async function createGrant(payload = {}) {
   }
   grants.unshift(grant)
   return toGrant(grant)
+}
+
+// ───────── سابقه‌ی عملیات (بخش ۴ قرارداد ۲.۰) ─────────
+
+const ACTIVITY_RESULTS = ['success', 'failure']
+// مثل ACTION_RE در بک‌اند: حرف کوچک لاتین، بعد حرف/رقم/_/. تا ۱۰۰ نویسه
+const ACTIVITY_ACTION_RE = /^[a-z][a-z0-9_.]{0,99}$/
+const ACTIVITY_BIGINT_MAX = 9223372036854775807n // هم‌اندازه‌ی BIGINT_MAX بک‌اند؛ BigInt تا دقت از دست نرود
+const BAD_ACTIVITY_ACTOR = 'شناسه عامل باید عدد صحیح باشد.'
+
+// مثل _parse_actor بک‌اند: فقط رقم ascii، حداکثر ۱۹ نویسه و در دامنه‌ی bigint
+function parseActivityActor(raw) {
+  const text = String(raw)
+  if (!/^\d{1,19}$/.test(text) || BigInt(text) > ACTIVITY_BIGINT_MAX) {
+    throw validationError({ actor: [BAD_ACTIVITY_ACTOR] })
+  }
+  return Number(text)
+}
+
+// مقدار تاریخ یا زمان ISO را می‌خواند؛ date-only برای «تا» تا پایان روز حساب می‌شود.
+function activityBound(raw, endOfDay) {
+  const text = String(raw).trim()
+  if (!/^\d{4}-\d{2}-\d{2}([T ].*)?$/.test(text)) return null
+  const iso = text.length === 10 ? `${text}T${endOfDay ? '23:59:59.999' : '00:00:00.000'}Z` : text
+  const time = new Date(iso).getTime()
+  return Number.isNaN(time) ? null : time
+}
+
+function toActivity(entry) {
+  const actor = users.find((user) => user.id === entry.actor_id)
+  return {
+    id: entry.id,
+    created_at: entry.created_at,
+    // actor: null یعنی عملیات خودکار سیستم (مثلاً worker استخراج متن)
+    actor: actor ? { id: actor.id, username: actor.username } : null,
+    action: entry.action,
+    target_type: entry.target_type,
+    target_id: entry.target_id,
+    result: entry.result,
+    note: entry.note,
+  }
+}
+
+// GET /activity/ ← فقط مدیر، فقط خواندنی، تازه‌ترین اول
+export async function listActivity(params = {}) {
+  await delay()
+  requireAdmin(currentUser())
+
+  const action = String(params.action ?? '').trim()
+  if (action && !ACTIVITY_ACTION_RE.test(action)) {
+    throw validationError({
+      action: ['نام عملیات نامعتبر است؛ مثلاً resource.publish یا پیشوند resource. .'],
+    })
+  }
+
+  if (params.result && !ACTIVITY_RESULTS.includes(params.result)) {
+    throw validationError({ result: ['نتیجه باید success یا failure باشد.'] })
+  }
+
+  const actorRaw = params.actor
+  const hasActor = actorRaw !== undefined && actorRaw !== null && actorRaw !== ''
+  const actorId = hasActor ? parseActivityActor(actorRaw) : null
+
+  // مثل بک‌اند: سقف طول نوع هدف و شناسه هدف زیر همان کلید ۴۰۰ می‌دهد
+  const targetType = String(params.target_type ?? '').trim()
+  if (targetType.length > 50) {
+    throw validationError({ target_type: ['نوع هدف حداکثر ۵۰ نویسه است.'] })
+  }
+  const targetId = String(params.target_id ?? '').trim()
+  if (targetId.length > 64) {
+    throw validationError({ target_id: ['شناسه هدف حداکثر ۶۴ نویسه است.'] })
+  }
+
+  const from = params.from ? activityBound(params.from, false) : null
+  const to = params.to ? activityBound(params.to, true) : null
+  if (params.from && from === null) {
+    throw validationError({ from: ['تاریخ شروع معتبر نیست.'] })
+  }
+  if (params.to && to === null) {
+    throw validationError({ to: ['تاریخ پایان معتبر نیست.'] })
+  }
+  // بازه‌ی برعکس ← ۴۰۰ زیر to، عین قرارداد
+  if (from !== null && to !== null && from > to) {
+    throw validationError({ to: ['بازه‌ی زمانی برعکس است؛ پایان باید بعد از شروع باشد.'] })
+  }
+
+  const filtered = activityLog.filter((entry) => {
+    if (hasActor && entry.actor_id !== actorId) return false
+    if (action) {
+      // نام کامل یا پیشوند با نقطه؛ مثلاً resource. همه‌ی resource.* را می‌دهد
+      if (action.endsWith('.')) {
+        if (!entry.action.startsWith(action)) return false
+      } else if (entry.action !== action) {
+        return false
+      }
+    }
+    if (params.result && entry.result !== params.result) return false
+    if (targetType && entry.target_type !== targetType) return false
+    if (targetId && String(entry.target_id) !== targetId) return false
+    const time = new Date(entry.created_at).getTime()
+    if (from !== null && time < from) return false
+    if (to !== null && time > to) return false
+    return true
+  })
+
+  // تازه‌ترین اول، بعد id (ترتیب پایدار)
+  filtered.sort(
+    (a, b) => String(b.created_at).localeCompare(String(a.created_at)) || b.id - a.id,
+  )
+  return paginate(filtered.map(toActivity), params, '/activity/')
 }
 
 export async function revokeGrant(id) {

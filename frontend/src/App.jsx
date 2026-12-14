@@ -9,6 +9,7 @@ import ResourceList from "./pages/ResourceList";
 import ResourceForm from "./pages/ResourceForm";
 import ChangePassword from "./pages/ChangePassword.jsx";
 import ComingSoon from "./pages/ComingSoon.jsx";
+import Activity from "./pages/Activity.jsx";
 import Dashboard from "./pages/Dashboard.jsx";
 import Account from "./pages/Account.jsx";
 import Grants from "./pages/Grants.jsx";
@@ -34,7 +35,7 @@ export default function App() {
             <Route element={<ProtectedRoute roles={["admin"]} />}>
               <Route path="users" element={<Users />} />
               <Route path="grants" element={<Grants />} />
-              <Route path="activity" element={<ComingSoon title="سابقه عملیات" />} />
+              <Route path="activity" element={<Activity />} />
             </Route>
           </Route>
         </Route>

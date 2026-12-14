@@ -15,6 +15,17 @@ export function formatFileSize(bytes) {
   return `${value.toLocaleString('fa-IR', { maximumFractionDigits: 1 })} ${SIZE_UNITS[unit]}`
 }
 
+// تاریخ و ساعت ISO ← «۲۹ آبان ۱۴۰۵، ساعت ۱۴:۳۰» (تقویم شمسی، به وقت تهران)
+export function formatDateTime(iso) {
+  const date = new Date(iso)
+  const time = date.toLocaleTimeString('fa-IR', {
+    timeZone: 'Asia/Tehran',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+  return `${formatDate(iso)}، ساعت ${time}`
+}
+
 // تاریخ ISO ← «۲۹ آبان ۱۴۰۵» (تقویم شمسی، به وقت تهران). تاریخ مطلق، نه «۳۴۰ روز پیش».
 export function formatDate(iso) {
   return new Date(iso).toLocaleDateString('fa-IR', {
