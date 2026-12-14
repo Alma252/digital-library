@@ -8,6 +8,7 @@ from .plan_views import PlanViewSet
 from .subscription_views import SubscriptionViewSet
 from .grant_views import GrantViewSet, grant_detail_not_allowed
 from .activity_views import ActivityLogViewSet
+from .extraction_views import request_extraction
 
 
 
@@ -31,5 +32,10 @@ urlpatterns = router.urls + [
         "resources/<uuid:resource_id>/files/",
         upload_resource_file,
         name="resource-file-upload",
+    ),
+    path(
+        "resources/<uuid:resource_id>/files/<int:file_id>/extract/",
+        request_extraction,
+        name="resource-file-extract",
     ),
 ]

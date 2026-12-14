@@ -228,7 +228,7 @@
 |---|---|
 | `publisher`, `description`, `keywords`, `isbn` | اطلاعات کتاب‌شناختی |
 | `permissions` | `{ "preview": false, "read": true, "download": false }` برای کاربر فعلی |
-| `files` | فقط فایل‌های جاری: `id` (شناسه‌ی فایل)، `original_name`, `file_type`, `size`, `processing_status` (فعلاً همیشه `ready`) |
+| `files` | فقط فایل‌های جاری: `id` (شناسه‌ی فایل)، `original_name`, `file_type`, `size`, `processing_status` (همیشه `ready` و فقط یعنی فایل ذخیره و اعتبارسنجی شده)، `extraction_status`، `extraction_error` و `extracted_at` (دو مورد آخر فقط برای کتابدار و مدیر؛ برای بقیه `null`) — بخش «استخراج متن PDF و EPUB» |
 | `created_at`, `updated_at` | زمان سرور |
 
 ### POST `/api/resources/`
@@ -496,6 +496,40 @@ curl -X POST http://127.0.0.1:8000/api/resources/<id>/files/ \
 
 ---
 
+## استخراج متن PDF و EPUB
+
+هر نسخه‌ی جدید فایل با `extraction_status: "pending"` شروع می‌شود و پاسخ آپلود منتظر استخراج نمی‌ماند. پردازش را یک دستور سرور انجام می‌دهد:
+```bash
+python manage.py process_extractions            # یک دور (حداکثر --limit فایل، پیش‌فرض ۲۰)
+python manage.py process_extractions --loop     # دائم اجرا؛ توقف با Ctrl+C (--interval ثانیه‌ی انتظار وقتی صف خالی است)
+```
+فقط نسخه‌ی **جاری** منابع حذف‌نشده پردازش می‌شود. دو worker هم‌زمان یک فایل را دوبار برنمی‌دارند (`skip_locked`). نسخه‌ای که بیش از `EXTRACTION_STALE_MINUTES` (پیش‌فرض ۳۰) در `processing` مانده باشد، مرده فرض و دوباره برداشته می‌شود.
+
+| `extraction_status` | معنی |
+|---|---|
+| `pending` | در صف |
+| `processing` | در حال پردازش |
+| `done` | متن استخراج و نمایه شد |
+| `no_text` | متن قابل استخراج ندارد (مثلاً اسکن)؛ خطا نیست و جست‌وجو فقط با فراداده است |
+| `failed` | شکست؛ علت کوتاه در `extraction_error` (فقط برای کتابدار و مدیر) |
+
+`failed` هرگز موفقیت اعلام نمی‌شود و متن قبلی همان نسخه را (اگر بود) پاک می‌کند. علت‌های رایج: PDF رمزگذاری‌شده یا خراب، EPUB نامعتبر، متن بیش از `EXTRACTION_MAX_CHARS` (پیش‌فرض ۲٬۰۰۰٬۰۰۰ نویسه)، فایل ناموجود روی سرور. اگر کمتر از `EXTRACTION_MIN_TEXT_CHARS` (پیش‌فرض ۲۰) نویسه‌ی غیرفاصله استخراج شود، وضعیت `no_text` است. متن اصلی همان‌طور که استخراج شده ذخیره می‌شود و یک نسخه‌ی نرمال‌شده‌ی فارسی (بخش ۹ قرارداد) فقط برای جست‌وجو نگه داشته می‌شود. نسخه‌ی جدید فایل وضعیت را دوباره از `pending` شروع می‌کند.
+
+نمونه‌ی آیتم `files[]` برای کتابدار و مدیر:
+```json
+{ "id": 12, "original_name": "book.pdf", "file_type": "pdf", "size": 183204,
+  "processing_status": "ready", "extraction_status": "done",
+  "extraction_error": "", "extracted_at": "2026-12-14T09:10:00Z" }
+```
+برای مهمان و کاربر عادی، `extraction_error` و `extracted_at` مقدار `null` دارند و `extraction_status` همیشه می‌آید.
+
+### POST `/api/resources/{id}/files/{file_id}/extract/`
+دسترسی: `librarian` و `admin` (مهمان **401**، کاربر عادی **403**). `file_id` همان `files[].id` است. فایل جاری را دوباره در صف می‌گذارد (وضعیت، خطا و `extracted_at` پاک می‌شوند) ← **202** `{ "id": 5, "extraction_status": "pending" }`. اجرای واقعی با دستور بالاست. اگر همین لحظه در حال پردازش است ← **409** `already_processing`. منبع حذف‌شده، فایل ناموجود، فایلِ منبع دیگر یا نسخه‌ی غیرجاری ← **404**. عملیات با `file.extract` ثبت می‌شود.
+
+**محدودیت شناخته‌شده:** بعضی PDFهای فارسی (بسته به نحوه‌ی ساخت و فونت) متن را وارونه یا ناخوانا برمی‌گردانند و جست‌وجو در آن‌ها نتیجه نمی‌دهد. OCR امتیازی است و فعلاً وجود ندارد.
+
+---
+
 ## سابقه‌ی عملیات (`ActivityLog`)
 
 سابقه در پایگاه داده نگه‌داری می‌شود و فقط مدیر می‌تواند آن را با `GET /api/activity/` بخواند (پایین). رمز، توکن و متن فایل‌های محرمانه هرگز ثبت نمی‌شود.
@@ -517,6 +551,7 @@ curl -X POST http://127.0.0.1:8000/api/resources/<id>/files/ \
 | `user.change_role` | تغییر نقش | موفق یا ناموفق |
 | `user.deactivate` | غیرفعال‌کردن حساب | موفق یا ناموفق |
 | `user.activate` | فعال‌کردن حساب | موفق یا ناموفق |
+| `file.extract` | استخراج متن (worker) یا درخواست اجرای دوباره | موفق یا ناموفق؛ `actor` برای worker خالی است |
 
 ساخت منبع، ویرایش‌های دیگر، آپلود فایل و ورود/خروج ثبت نمی‌شوند. فیلدهای هر رکورد: `actor`، `action`، `target_type`، `target_id`، `result`، `note` (حداکثر ۵۰۰ نویسه) و `created_at` (زمان سرور).
 

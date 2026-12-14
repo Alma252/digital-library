@@ -76,6 +76,7 @@ class ResourceDetailSerializer(ResourceListSerializer):
         return access.get_permissions(ctx, resource)
 
     def get_files(self, resource):
+        is_staff = access.get_access_context(self.context["request"]).is_staff
         versions = (
             FileVersion.objects
             .filter(file__resource=resource, is_current=True)
@@ -90,6 +91,9 @@ class ResourceDetailSerializer(ResourceListSerializer):
                 "file_type": version.file.file_type,
                 "size": version.size,
                 "processing_status": "ready",
+                "extraction_status": version.extraction_status,
+                "extraction_error": version.extraction_error if is_staff else None,
+                "extracted_at": version.extracted_at if is_staff else None,
             }
             for version in versions
         ]
