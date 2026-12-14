@@ -33,6 +33,7 @@ export default function ResourceForm() {
   const editing = Boolean(id)
   const allowed = user?.role === 'admin' || user?.role === 'librarian'
   const [values, setValues] = useState(EMPTY)
+  const [updatedAt, setUpdatedAt] = useState(null)
   const [authors, setAuthors] = useState([])
   const [categories, setCategories] = useState([])
   const [loading, setLoading] = useState(true)
@@ -52,6 +53,7 @@ export default function ResourceForm() {
         setAuthors(authorRows)
         setCategories(categoryRows)
         setCurrentFiles(resource?.files || [])
+        setUpdatedAt(resource?.updated_at ?? null)
         setFile(null)
         setFileInvalid(false)
         setFileError(navUploadError)
@@ -141,8 +143,12 @@ export default function ResourceForm() {
     let resourceId = id
 
     try {
-      if (editing) await updateResource(id, payload)
-      else resourceId = (await createResource(payload)).id
+      if (editing) {
+        const updated = await updateResource(id, { ...payload, updated_at: updatedAt })
+        if (updated?.updated_at) setUpdatedAt(updated.updated_at)
+      } else {
+        resourceId = (await createResource(payload)).id
+      }
     } catch (error) {
       const parsed = parseApiError(error)
       setErrors(parsed.fieldErrors || {})

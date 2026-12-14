@@ -13,6 +13,7 @@ from rest_framework.response import Response
 from users.permissions import IsAdmin, IsLibrarianOrAdmin
 from .audit import log_action
 from .models import Resource
+from .resource_similarity import EditConflict, ResourceEditVersion, SimilarityParams, resource_warnings, similar_resources
 from .serializers import ResourceListSerializer, ResourceDetailSerializer, ResourceWriteSerializer
 from .search import ResourceListFilterBackend, ResourceListThrottle, ResourceTextSearchThrottle
 from .search_serializers import ResourceSearchListSerializer
@@ -97,7 +98,7 @@ class ResourceViewSet(mixins.ListModelMixin,mixins.RetrieveModelMixin,viewsets.G
     def get_permissions(self):
         if self.action == "destroy":
             return [IsAuthenticated(), IsAdmin()]
-        if self.action in {"create", "partial_update", "publish", "archive"}:
+        if self.action in {"create", "partial_update", "publish", "archive", "similar"}:
             return [IsAuthenticated(), IsLibrarianOrAdmin()]
         return super().get_permissions()
 
@@ -119,11 +120,18 @@ class ResourceViewSet(mixins.ListModelMixin,mixins.RetrieveModelMixin,viewsets.G
         response_serializer = ResourceDetailSerializer(
             resource, context=self.get_serializer_context()
         )
-        return Response(response_serializer.data, status=status.HTTP_201_CREATED)
+        return Response(
+            {**response_serializer.data, "warnings": resource_warnings(resource)},
+            status=status.HTTP_201_CREATED,
+        )
 
     @transaction.atomic
     def partial_update(self, request, *args, **kwargs):
         resource = self._get_locked_resource()
+        version = ResourceEditVersion(data=request.data)
+        version.is_valid(raise_exception=True)
+        if version.validated_data["updated_at"] != resource.updated_at:
+            raise EditConflict(resource.updated_at)
         old_policy = resource.access_policy
         serializer = self.get_serializer(
             resource, data=request.data, partial=True
@@ -142,7 +150,13 @@ class ResourceViewSet(mixins.ListModelMixin,mixins.RetrieveModelMixin,viewsets.G
         response_serializer = ResourceDetailSerializer(
             resource, context=self.get_serializer_context()
         )
-        return Response(response_serializer.data)
+        return Response({**response_serializer.data, "warnings": resource_warnings(resource)})
+
+    @action(detail=False, methods=["get"])
+    def similar(self, request):
+        params = SimilarityParams(data=request.query_params)
+        params.is_valid(raise_exception=True)
+        return Response(similar_resources(**params.validated_data))
 
     def _get_locked_resource(self):
         resource = get_object_or_404(

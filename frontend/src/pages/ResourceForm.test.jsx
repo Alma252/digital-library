@@ -35,6 +35,7 @@ const existingResource = {
   keywords: '',
   isbn: '',
   access_policy: 'public',
+  updated_at: '2026-12-09T10:30:00Z',
   files: [],
 }
 
@@ -59,6 +60,29 @@ describe('ResourceForm file validation', () => {
     api.createResource.mockResolvedValue({ id: '456' })
     api.updateResource.mockResolvedValue({ id: '123' })
     api.uploadResourceFile.mockResolvedValue({})
+  })
+
+  it('sends the timestamp from the detail response and preserves edits on conflict', async () => {
+    api.updateResource.mockRejectedValue({
+      response: {
+        status: 409,
+        data: { code: 'edit_conflict', message: 'نسخهٔ جدیدتری وجود دارد.' },
+      },
+    })
+    const user = userEvent.setup()
+    renderForm('/resources/123/edit')
+    await screen.findByRole('heading', { name: 'ویرایش منبع' })
+    const title = screen.getByLabelText('عنوان *')
+    await user.clear(title)
+    await user.type(title, 'عنوان ویرایش من')
+    await user.click(screen.getByRole('button', { name: 'ذخیره تغییرات' }))
+
+    expect(api.updateResource).toHaveBeenCalledWith('123', expect.objectContaining({
+      title: 'عنوان ویرایش من',
+      updated_at: existingResource.updated_at,
+    }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('نسخهٔ جدیدتری وجود دارد.')
+    expect(title).toHaveValue('عنوان ویرایش من')
   })
 
   it.each([
