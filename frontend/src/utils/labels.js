@@ -21,6 +21,35 @@ export const GRANT_STATE_LABELS = {
   revoked: 'لغوشده',
 }
 export const GRANTEE_TYPE_LABELS = { user: 'کاربر', group: 'گروه' }
-export const TARGET_TYPE_LABELS = { resource: 'منبع', category: 'دسته' }
+export const TARGET_TYPE_LABELS = {
+  resource: 'منبع',
+  category: 'دسته',
+  user: 'کاربر',
+  plan: 'طرح',
+  subscription: 'اشتراک',
+  grant: 'مجوز',
+  file: 'فایل',
+}
+
+// سابقه‌ی عملیات (بخش ۴ قرارداد ۲.۰)
+export const ACTIVITY_RESULT_LABELS = { success: 'موفق', failure: 'ناموفق' }
+export const ACTIVITY_ACTION_LABELS = {
+  'resource.publish': 'انتشار منبع',
+  'resource.archive': 'بایگانی منبع',
+  'resource.delete': 'حذف منبع',
+  'resource.update_policy': 'تغییر سیاست دسترسی',
+  'file.extract': 'استخراج متن فایل',
+  'user.create': 'ساخت کاربر',
+  'user.change_role': 'تغییر نقش کاربر',
+  'user.deactivate': 'غیرفعال‌کردن کاربر',
+  'user.activate': 'فعال‌کردن کاربر',
+  'plan.create': 'ساخت طرح',
+  'plan.update': 'ویرایش طرح',
+  'subscription.activate': 'فعال‌سازی اشتراک',
+  'subscription.renew': 'تمدید اشتراک',
+  'subscription.cancel': 'لغو اشتراک',
+  'grant.create': 'اعطای مجوز',
+  'grant.revoke': 'لغو مجوز',
+}
 
 export const label = (map, key) => map[key] ?? key

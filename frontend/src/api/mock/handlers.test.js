@@ -519,3 +519,72 @@ describe('mock: فهرست کاربران (بخش ۳ قرارداد ۲.۰)', () 
     clearTokens()
   })
 })
+
+describe('mock: سابقه عملیات (بخش ۴ قرارداد ۲.۰)', () => {
+  it('فقط مدیر: مهمان ۴۰۱ و کتابدار ۴۰۳', async () => {
+    expect((await failure(() => mock.listActivity({}))).status).toBe(401)
+    await loginAs('librarian', 'lib12345')
+    expect((await failure(() => mock.listActivity({}))).status).toBe(403)
+    clearTokens()
+  })
+
+  it('شکل پاسخ و ترتیب تازه‌ترین اول است؛ actor خالی null می‌ماند', async () => {
+    await loginAs('admin', 'admin1234')
+    const data = await mock.listActivity({ page_size: 50 })
+
+    expect(Object.keys(data.results[0]).sort()).toEqual(
+      ['action', 'actor', 'created_at', 'id', 'note', 'result', 'target_id', 'target_type'].sort(),
+    )
+    expect(data.results[0].created_at).toBe('2026-12-13T09:20:00Z')
+    expect(data.results[0].actor).toMatchObject({ id: 1, username: 'admin' })
+
+    const times = data.results.map((item) => item.created_at)
+    expect(times).toEqual([...times].sort().reverse())
+
+    const system = data.results.find((item) => item.action === 'file.extract')
+    expect(system.actor).toBeNull()
+    clearTokens()
+  })
+
+  it('action نام کامل یا پیشوند با نقطه را می‌پذیرد', async () => {
+    await loginAs('admin', 'admin1234')
+    expect((await mock.listActivity({ action: 'resource.publish' })).count).toBe(2)
+    expect((await mock.listActivity({ action: 'resource.' })).count).toBe(5)
+    // پیشوند بدون نقطه، نام کامل حساب می‌شود
+    expect((await mock.listActivity({ action: 'resource' })).count).toBe(0)
+    clearTokens()
+  })
+
+  it('فیلتر actor، result و بازه‌ی from/to (هر دو شامل)', async () => {
+    await loginAs('admin', 'admin1234')
+
+    expect((await mock.listActivity({ result: 'failure' })).count).toBe(2)
+    expect((await mock.listActivity({ actor: '2' })).count).toBe(3)
+
+    const day = await mock.listActivity({ from: '2026-12-12', to: '2026-12-12' })
+    expect(day.count).toBe(4)
+    expect(day.results.every((item) => item.created_at.startsWith('2026-12-12'))).toBe(true)
+
+    const untilOnly = await mock.listActivity({ to: '2026-12-07' })
+    expect(untilOnly.count).toBe(3)
+    expect(
+      untilOnly.results.every((item) => new Date(item.created_at) <= new Date('2026-12-07T23:59:59.999Z')),
+    ).toBe(true)
+    clearTokens()
+  })
+
+  it('بازه‌ی برعکس و مقدار نامعتبر ۴۰۰ زیر همان کلید می‌دهد', async () => {
+    await loginAs('admin', 'admin1234')
+
+    const reversed = await failure(() =>
+      mock.listActivity({ from: '2026-12-13', to: '2026-12-01' }),
+    )
+    expect(reversed.status).toBe(400)
+    expect(reversed.fieldErrors.to).toBeTruthy()
+
+    expect((await failure(() => mock.listActivity({ result: 'ok' }))).fieldErrors.result).toBeTruthy()
+    expect((await failure(() => mock.listActivity({ actor: 'admin' }))).fieldErrors.actor).toBeTruthy()
+    expect((await failure(() => mock.listActivity({ from: 'bad-date' }))).fieldErrors.from).toBeTruthy()
+    clearTokens()
+  })
+})

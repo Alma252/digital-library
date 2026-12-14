@@ -152,6 +152,29 @@ export const grants = [
   },
 ]
 
+// سابقه‌ی عملیات (بخش ۴ قرارداد ۲.۰). actor_id خالی یعنی «سیستم».
+// note فقط متن ساده است؛ رمز، توکن و متن فایل محرمانه اینجا نمی‌آید.
+export const activityLog = [
+  { id: 17, created_at: '2026-12-13T09:15:00Z', actor_id: 2, action: 'resource.publish', target_type: 'resource', target_id: resourceId(1), result: 'success', note: '' },
+  { id: 16, created_at: '2026-12-13T09:20:00Z', actor_id: 1, action: 'resource.update_policy', target_type: 'resource', target_id: resourceId(3), result: 'success', note: 'public → restricted' },
+  { id: 15, created_at: '2026-12-12T18:05:00Z', actor_id: 2, action: 'resource.publish', target_type: 'resource', target_id: resourceId(9), result: 'failure', note: 'file، access_policy' },
+  { id: 14, created_at: '2026-12-12T17:40:00Z', actor_id: 2, action: 'resource.archive', target_type: 'resource', target_id: resourceId(5), result: 'success', note: '' },
+  { id: 13, created_at: '2026-12-12T16:10:00Z', actor_id: 1, action: 'resource.delete', target_type: 'resource', target_id: resourceId(12), result: 'success', note: '' },
+  // اجرای استخراج با worker انجام می‌شود؛ پس actor ندارد و «سیستم» نمایش داده می‌شود.
+  { id: 12, created_at: '2026-12-12T12:00:00Z', actor_id: null, action: 'file.extract', target_type: 'file', target_id: '5', result: 'success', note: 'متن استخراج شد.' },
+  { id: 11, created_at: '2026-12-11T10:30:00Z', actor_id: 1, action: 'user.create', target_type: 'user', target_id: '5', result: 'success', note: '' },
+  { id: 10, created_at: '2026-12-11T10:45:00Z', actor_id: 1, action: 'user.change_role', target_type: 'user', target_id: '3', result: 'success', note: 'user → librarian' },
+  { id: 9, created_at: '2026-12-10T14:00:00Z', actor_id: 1, action: 'user.deactivate', target_type: 'user', target_id: '3', result: 'success', note: '' },
+  { id: 8, created_at: '2026-12-10T14:20:00Z', actor_id: 1, action: 'user.activate', target_type: 'user', target_id: '3', result: 'success', note: '' },
+  { id: 7, created_at: '2026-12-09T11:00:00Z', actor_id: 1, action: 'plan.create', target_type: 'plan', target_id: '1', result: 'success', note: '' },
+  { id: 6, created_at: '2026-12-09T11:30:00Z', actor_id: 1, action: 'plan.update', target_type: 'plan', target_id: '1', result: 'success', note: 'duration_days: 30 → 31' },
+  { id: 5, created_at: '2026-12-08T09:00:00Z', actor_id: 1, action: 'subscription.activate', target_type: 'subscription', target_id: '7', result: 'failure', note: 'plan_id' },
+  { id: 4, created_at: '2026-12-08T09:10:00Z', actor_id: 1, action: 'subscription.renew', target_type: 'subscription', target_id: '7', result: 'success', note: '' },
+  { id: 3, created_at: '2026-12-07T16:00:00Z', actor_id: 1, action: 'subscription.cancel', target_type: 'subscription', target_id: '5', result: 'success', note: '' },
+  { id: 2, created_at: '2026-12-07T15:00:00Z', actor_id: 1, action: 'grant.create', target_type: 'grant', target_id: '4', result: 'success', note: '' },
+  { id: 1, created_at: '2026-12-06T13:00:00Z', actor_id: 1, action: 'grant.revoke', target_type: 'grant', target_id: '2', result: 'success', note: '' },
+]
+
 export const subscriptions = [
   {
     id: 7,
