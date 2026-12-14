@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { parseApiError } from '../../utils/errors.js'
 import { clearTokens, setTokens } from '../tokens.js'
 import * as mock from './handlers.js'
-import { resources } from './data.js'
+import { resources, subscriptions } from './data.js'
 
 const failure = async (run) => {
   try {
@@ -422,7 +422,7 @@ describe('mock: مجوز اختصاصی (بخش ۲ قرارداد ۲.۰)', () =>
     await loginAs('admin', 'admin1234')
     const data = await mock.listGrants({})
 
-    expect(data).toMatchObject({ count: 8, page: 1, page_size: 10, total_pages: 1 })
+    expect(data).toMatchObject({ count: 9, page: 1, page_size: 10, total_pages: 1 })
     expect(Object.keys(data.results[0]).sort()).toEqual(
       ['created_at', 'granted_by', 'grantee', 'id', 'operation', 'revoked_at', 'state', 'target', 'valid_from', 'valid_until'].sort(),
     )
@@ -597,5 +597,98 @@ describe('mock: شبیه‌سازی مجوز و اشتراک برای access_sta
     await loginAs('subscriber_demo', 'demo1234')
     expect((await failure(() => mock.getResource('00000000-0000-4000-8000-000000000025'))).status).toBe(404)
     clearTokens()
+  })
+
+  it('مجوز گروهی روی یک دسته، منبع restricted همان دسته را برای عضو گروه باز می‌کند', async () => {
+    // subscriber_demo عضو گروه «پژوهشگران» (id 1) است و مجوز ۴ برای همین گروه روی دسته ۴ (فلسفه) است
+    await loginAs('subscriber_demo', 'demo1234')
+    const detail = await mock.getResource('00000000-0000-4000-8000-000000000010')
+    expect(detail.access_status).toBe('partial')
+    expect(detail.permissions).toEqual({ preview: false, read: true, download: false })
+    clearTokens()
+
+    // کاربری که عضو آن گروه نیست، همان منبع را نمی‌بیند
+    await loginAs('restricted_demo', 'demo1234')
+    expect((await failure(() => mock.getResource('00000000-0000-4000-8000-000000000010'))).status).toBe(404)
+    clearTokens()
+  })
+
+  it('مرز انقضا: اشتراکی که پایانش دقیقاً «الان» است دیگر پوشش نمی‌دهد', async () => {
+    const now = new Date().toISOString()
+    const expired = {
+      id: 999,
+      user_id: 5,
+      plan_id: 3,
+      status: 'active',
+      start_date: new Date(Date.now() - 10 * 24 * 60 * 60 * 1000).toISOString(),
+      end_date: now,
+    }
+    subscriptions.push(expired)
+    try {
+      await loginAs('restricted_demo', 'demo1234')
+      // منبع اشتراکی دیده می‌شود ولی چون اشتراک پوشش‌دهنده منقضی است، دسترسی none می‌شود
+      const detail = await mock.getResource('00000000-0000-4000-8000-000000000007')
+      expect(detail.access_status).toBe('none')
+      expect(detail.permissions).toEqual({ preview: false, read: false, download: false })
+    } finally {
+      subscriptions.splice(subscriptions.indexOf(expired), 1)
+      clearTokens()
+    }
+  })
+})
+
+describe('mock: تشخیص منبع مشابه و تعارض ویرایش', () => {
+  it('enforces access, validates the timestamp and rejects a stale write after publishing', async () => {
+    expect((await failure(() => mock.listSimilarResources({ title: 'منبع' }))).status).toBe(401)
+    await loginAs('librarian', 'lib12345')
+    const initialResources = [...resources]
+
+    try {
+      expect((await failure(() => mock.listSimilarResources())).status).toBe(400)
+      const created = await mock.createResource({ title: 'منبع آزمون تعارض ۴۶' })
+      expect(created).toMatchObject({ warnings: [], status: 'draft' })
+      expect((await failure(() => mock.updateResource(created.id, { title: 'ویرایش' }))).fieldErrors.updated_at).toBeTruthy()
+      expect((await failure(() => mock.updateResource(created.id, { updated_at: 'invalid' }))).fieldErrors.updated_at).toBeTruthy()
+
+      await mock.uploadResourceFile(created.id, { name: 'sample.pdf' })
+      const beforePublish = await mock.getResource(created.id)
+      await mock.publishResource(created.id)
+      const published = await mock.getResource(created.id)
+      const stale = await failure(() => mock.updateResource(created.id, {
+        title: 'عنوان ردشده',
+        updated_at: beforePublish.updated_at,
+      }))
+      expect(stale).toMatchObject({
+        status: 409, code: 'edit_conflict', data: { current_updated_at: published.updated_at },
+      })
+      expect((await mock.getResource(created.id)).title).toBe(created.title)
+      const updated = await mock.updateResource(created.id, { updated_at: published.updated_at, title: 'عنوان تازه' })
+      expect(updated).toMatchObject({ title: 'عنوان تازه', warnings: [] })
+      expect(updated.updated_at).not.toBe(published.updated_at)
+    } finally {
+      resources.splice(0, resources.length, ...initialResources)
+      clearTokens()
+    }
+  })
+
+  it('uses the same normalized matches for the endpoint and write warnings', async () => {
+    await loginAs('librarian', 'lib12345')
+    const initialResources = [...resources]
+    try {
+      const first = await mock.createResource({ title: 'كِتاب—آزمون', isbn: '۱۲۳-۴۵۶' })
+      const second = await mock.createResource({ title: 'کتاب آزمون', isbn: '123 456' })
+      const matches = await mock.listSimilarResources({ title: second.title, isbn: second.isbn, exclude: second.id })
+      const match = { id: first.id, title: first.title, status: 'draft' }
+      expect(matches).toEqual({ title_matches: [match], isbn_matches: [match] })
+      expect(second.warnings).toMatchObject([
+        { code: 'similar_title', resource_ids: [first.id] },
+        { code: 'similar_isbn', resource_ids: [first.id] },
+      ])
+      const updated = await mock.updateResource(second.id, { title: 'عنوان دیگر', updated_at: second.updated_at })
+      expect(updated.warnings).toMatchObject([{ code: 'similar_isbn', resource_ids: [first.id] }])
+    } finally {
+      resources.splice(0, resources.length, ...initialResources)
+      clearTokens()
+    }
   })
 })

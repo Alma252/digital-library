@@ -1,14 +1,16 @@
 import re
 
 from django.conf import settings
-from django.contrib.postgres.search import SearchQuery, SearchRank
-from django.db.models import F, Q
+from django.contrib.postgres.search import SearchQuery, SearchRank, SearchVector, SearchVectorField
+from django.db.models import Case, Exists, F, Func, OuterRef, Q, Subquery, Value, When
+from django.db.models.functions import Coalesce
 from rest_framework.exceptions import ValidationError
 from rest_framework.filters import BaseFilterBackend
 from rest_framework.throttling import SimpleRateThrottle
 
 from . import access
-from .models import AccessGrant, Resource
+from .models import AccessGrant, FileText, FileVersion, Resource
+from .search_index import SEARCH_CONFIG
 from .text_normalize import normalize_fa
 
 SEARCH_MIN_LENGTH = 2
@@ -59,11 +61,11 @@ def _search_query(raw, errors):
         return None
     # همه‌ی کلمه‌ها باید پیدا شوند و هرکدام پیشوند یک کلمه‌ی نمایه هم می‌تواند باشد
     quoted = ["'{}':*".format(t.replace("\\", "\\\\").replace("'", "''")) for t in terms]
-    return SearchQuery(" & ".join(quoted), search_type="raw", config="simple")
+    return SearchQuery(" & ".join(quoted), search_type="raw", config=SEARCH_CONFIG)
 
 
-def accessible_q(ctx):
-    """منابعی که کاربر read یا download آن‌ها را دارد (هم‌خوان با AccessContext.allows).
+def operation_q(ctx, operations):
+    """منابعی که کاربر دست‌کم یکی از عملیات درخواستی را روی آن‌ها مجاز است.
 
     فقط روی queryset ای که از قبل برای این کاربر قابل‌دیدن است اعمال می‌شود.
     """
@@ -81,14 +83,59 @@ def accessible_q(ctx):
         covered |= Q(categories__id__in=ctx.sub_category_ids)
     if covered:
         q |= Q(access_policy=policy.SUBSCRIPTION) & covered
-    usable = (AccessGrant.Operation.READ, AccessGrant.Operation.DOWNLOAD)
-    resource_ids = {r for r, _, op in ctx.grants if r is not None and op in usable}
-    category_ids = {c for _, c, op in ctx.grants if c is not None and op in usable}
+    resource_ids = {r for r, _, op in ctx.grants if r is not None and op in operations}
+    category_ids = {c for _, c, op in ctx.grants if c is not None and op in operations}
     if resource_ids:
         q |= Q(id__in=resource_ids)
     if category_ids:
         q |= Q(categories__id__in=category_ids)
     return q
+
+
+def _apply_search(queryset, query, *, in_text, relevance, request):
+    queryset = queryset.annotate(metadata_match=Q(search_vector=query))
+    metadata_rank = SearchRank(F("search_vector"), query, cover_density=True)
+    if not in_text:
+        queryset = queryset.filter(metadata_match=True)
+        return queryset.alias(rank=metadata_rank) if relevance else queryset
+
+    ctx = access.get_access_context(request)
+    # فهرست اصلی از قبل حذف و دیده‌شدن را بررسی کرده است.
+    readable = Value(True) if ctx.is_staff else Exists(
+        Resource.objects.filter(pk=OuterRef("pk")).filter(
+            operation_q(ctx, (AccessGrant.Operation.READ,))
+        )
+    )
+    current_texts = FileText.objects.filter(
+        version__file__resource_id=OuterRef("pk"),
+        version__is_current=True,
+        version__extraction_status=FileVersion.ExtractionStatus.DONE,
+        search_vector__isnull=False,
+    ).exclude(normalized_text="")
+    queryset = queryset.annotate(text_match=Case(
+        When(readable, then=Exists(current_texts.filter(search_vector=query))),
+        default=Value(False),
+    )).filter(Q(metadata_match=True) | Q(text_match=True))
+    if not relevance:
+        return queryset
+
+    metadata_vector = Coalesce(
+        OuterRef("search_vector"), SearchVector(Value(""), config=SEARCH_CONFIG),
+        output_field=SearchVectorField(),
+    )
+    combined_vector = Func(
+        metadata_vector, F("search_vector"), template="(%(expressions)s)",
+        arg_joiner=" || ", output_field=SearchVectorField(),
+    )
+    best_file_rank = (
+        current_texts.annotate(combined_rank=SearchRank(combined_vector, query, cover_density=True))
+        .order_by("-combined_rank", "pk").values("combined_rank")[:1]
+    )
+    # در منابع چندفایلی، بهترین امتیاز یک فایل جاری انتخاب می‌شود.
+    return queryset.alias(rank=Case(
+        When(readable, then=Coalesce(Subquery(best_file_rank), metadata_rank)),
+        default=metadata_rank,
+    ))
 
 
 class ResourceListFilterBackend(BaseFilterBackend):
@@ -105,7 +152,7 @@ class ResourceListFilterBackend(BaseFilterBackend):
         if raw_search:
             query = _search_query(raw_search, errors)
 
-        _bool_param(params, "in_text", errors)  # اثر in_text در قدم ۱۲ (جست‌وجو در متن) می‌آید
+        in_text = _bool_param(params, "in_text", errors)
         accessible = _bool_param(params, "accessible", errors)
 
         calendar = (params.get("calendar") or "").strip()
@@ -131,10 +178,6 @@ class ResourceListFilterBackend(BaseFilterBackend):
         if errors:
             raise ValidationError(errors)
 
-        if query is not None:
-            queryset = queryset.annotate(
-                rank=SearchRank(F("search_vector"), query)
-            ).filter(search_vector=query)
         if calendar:
             queryset = queryset.filter(calendar=calendar)  # بدون هیچ تبدیلی بین شمسی و میلادی
         if year_from is not None:
@@ -143,10 +186,16 @@ class ResourceListFilterBackend(BaseFilterBackend):
             queryset = queryset.filter(publication_year__lte=year_to)
         if accessible:
             ctx = access.get_access_context(request)
-            queryset = queryset.filter(accessible_q(ctx)).distinct()
+            queryset = queryset.filter(operation_q(ctx, (
+                AccessGrant.Operation.READ, AccessGrant.Operation.DOWNLOAD,
+            ))).distinct()
 
         if not ordering:
             ordering = "relevance" if query is not None else "-created_at"
+        if query is not None:
+            queryset = _apply_search(
+                queryset, query, in_text=in_text, relevance=ordering == "relevance", request=request,
+            )
         if ordering == "relevance":
             return queryset.order_by("-rank", "-created_at", "id")
         if ordering in ORDERINGS:

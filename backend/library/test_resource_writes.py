@@ -25,6 +25,12 @@ class ResourceWriteTests(APITestCase):
     def setUp(self):
         self.client.force_authenticate(self.librarian)
 
+    def patch_resource(self, payload):
+        updated_at = Resource.objects.get(pk=self.resource.pk).updated_at.isoformat()
+        return self.client.patch(
+            self.detail_url, {"updated_at": updated_at, **payload}, format="json"
+        )
+
     def test_title_only_creates_draft_owned_by_actor(self):
         response = self.client.post(self.list_url, {"title": "New"}, format="json")
         self.assertEqual(response.status_code, 201, response.data)
@@ -68,7 +74,9 @@ class ResourceWriteTests(APITestCase):
 
         url = reverse("resource-detail", args=[created.data["id"]])
         self.client.force_authenticate(self.admin)
-        edited = self.client.patch(url, {"title": "Edited", **fields}, format="json")
+        edited = self.client.patch(
+            url, {"title": "Edited", "updated_at": created.data["updated_at"], **fields}, format="json"
+        )
         self.assertEqual(edited.status_code, 200, edited.data)
 
         resource = Resource.objects.get(pk=created.data["id"])
@@ -83,11 +91,7 @@ class ResourceWriteTests(APITestCase):
         self.resource.categories.add(Category.objects.create(name="Old category"))
         author = Author.objects.create(name="New author")
         category = Category.objects.create(name="New category")
-        response = self.client.patch(
-            self.detail_url,
-            {"title": "After", "author_ids": [author.pk], "category_ids": [category.pk]},
-            format="json",
-        )
+        response = self.patch_resource({"title": "After", "author_ids": [author.pk], "category_ids": [category.pk]})
         self.assertEqual(response.status_code, 200, response.data)
         self.assertEqual(response.data["title"], "After")
         self.assertEqual(response.data["authors"], [{"id": author.pk, "name": author.name}])
@@ -98,9 +102,13 @@ class ResourceWriteTests(APITestCase):
 
     def test_unknown_related_ids_are_reported_under_the_input_field(self):
         for field in ("author_ids", "category_ids"):
-            for method, url in ((self.client.post, self.list_url), (self.client.patch, self.detail_url)):
-                with self.subTest(field=field, method=method.__name__):
-                    response = method(url, {"title": "New", field: [987654321]}, format="json")
+            for method in ("post", "patch"):
+                with self.subTest(field=field, method=method):
+                    payload = {"title": "New", field: [987654321]}
+                    response = (
+                        self.client.post(self.list_url, payload, format="json")
+                        if method == "post" else self.patch_resource(payload)
+                    )
                     self.assertEqual(response.status_code, 400)
                     self.assertIn(field, response.data["errors"])
 
@@ -118,7 +126,7 @@ class ResourceWriteTests(APITestCase):
 
     def test_access_policy_change_records_actor_result_time_and_change(self):
         payload = {"access_policy": Resource.AccessPolicy.RESTRICTED}
-        response = self.client.patch(self.detail_url, payload, format="json")
+        response = self.patch_resource(payload)
         self.assertEqual(response.status_code, 200, response.data)
         self.assertEqual(response.data["access_policy"], Resource.AccessPolicy.RESTRICTED)
         entry = ActivityLog.objects.get(action="resource.update_policy")
@@ -129,7 +137,7 @@ class ResourceWriteTests(APITestCase):
         self.assertEqual(entry.note, "public → restricted")
         self.assertIsNotNone(entry.created_at)
 
-        response = self.client.patch(self.detail_url, payload, format="json")
+        response = self.patch_resource(payload)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(ActivityLog.objects.filter(action=entry.action).count(), 1)
 
@@ -150,25 +158,84 @@ class ResourceWriteTests(APITestCase):
         )
         self.assertEqual(response.status_code, 400)
         self.assertIn("calendar", response.data["errors"])
-        response = self.client.patch(self.detail_url, {"publication_year": 1403}, format="json")
+        response = self.patch_resource({"publication_year": 1403})
         self.assertEqual(response.status_code, 400)
         self.assertIn("calendar", response.data["errors"])
 
     def test_patch_uses_saved_calendar_and_can_clear_both_fields(self):
         self.resource.calendar = Resource.Calendar.SHAMSI
         self.resource.save(update_fields=["calendar"])
-        response = self.client.patch(self.detail_url, {"publication_year": 1403}, format="json")
+        response = self.patch_resource({"publication_year": 1403})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data["calendar"], "shamsi")
         self.assertEqual(response.data["publication_year"], 1403)
 
-        response = self.client.patch(self.detail_url, {"calendar": ""}, format="json")
+        response = self.patch_resource({"calendar": ""})
         self.assertEqual(response.status_code, 400)
         self.assertIn("calendar", response.data["errors"])
 
-        response = self.client.patch(
-            self.detail_url, {"calendar": "", "publication_year": None}, format="json"
-        )
+        response = self.patch_resource({"calendar": "", "publication_year": None})
         self.assertEqual(response.status_code, 200)
         self.assertIsNone(response.data["publication_year"])
         self.assertEqual(response.data["calendar"], "")
+
+    def test_lookup_and_nonblocking_warnings_match_normalized_title_and_isbn(self):
+        match = Resource.objects.create(title="كتابِ تاریخ", isbn="۱۲۳-۴۵۶")
+        Resource.objects.create(title="کتاب تاریخ", isbn="123456", is_deleted=True)
+        url = reverse("resource-similar")
+        response = self.client.get(url, {"title": "کتاب-تاریخ", "isbn": "123 456"})
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["title_matches"], [
+            {"id": str(match.pk), "title": match.title, "status": "draft"},
+        ])
+        self.assertEqual(response.data["isbn_matches"], response.data["title_matches"])
+        self.assertEqual(self.client.get(url, {"title": "کتاب تاریخ", "exclude": match.pk}).data, {
+            "title_matches": [], "isbn_matches": [],
+        })
+        self.assertEqual(self.client.get(url).status_code, 400)
+        self.assertIn("exclude", self.client.get(url, {"title": "کتاب", "exclude": "bad-id"}).data["errors"])
+
+        created = self.client.post(self.list_url, {"title": "کتاب تاریخ", "isbn": "123456"}, format="json")
+        self.assertEqual(created.status_code, 201)
+        self.assertEqual(
+            {warning["code"]: warning["resource_ids"] for warning in created.data["warnings"]},
+            {"similar_title": [str(match.pk)], "similar_isbn": [str(match.pk)]},
+        )
+        edited = self.patch_resource({"title": "کتاب تاریخ"})
+        self.assertEqual(edited.status_code, 200)
+        self.assertEqual({warning["code"] for warning in edited.data["warnings"]}, {"similar_title"})
+
+    def test_similarity_requires_a_librarian_or_admin_and_limits_matches(self):
+        url = reverse("resource-similar")
+        for _ in range(6):
+            Resource.objects.create(title="عنوان مشابه")
+        self.assertEqual(len(self.client.get(url, {"title": "عنوان مشابه"}).data["title_matches"]), 5)
+        for user, expected in ((None, 401), (self.reader, 403)):
+            self.client.force_authenticate(user)
+            self.assertEqual(self.client.get(url, {"title": "عنوان مشابه"}).status_code, expected)
+
+    def test_patch_requires_timestamp_and_rejects_stale_writes(self):
+        for payload in ({"title": "After"}, {"title": "After", "updated_at": "bad-date"}):
+            rejected = self.client.patch(self.detail_url, payload, format="json")
+            self.assertEqual(rejected.status_code, 400)
+            self.assertIn("updated_at", rejected.data["errors"])
+
+        original = self.client.get(self.detail_url).data["updated_at"]
+        rival = self.patch_resource({"title": "Newer title"})
+        self.assertEqual(rival.status_code, 200)
+        stale = self.patch_resource({"title": "Stale title", "updated_at": original})
+        self.assertEqual(stale.status_code, 409)
+        self.assertEqual(stale.data["code"], "edit_conflict")
+        self.assertEqual(stale.data["current_updated_at"], rival.data["updated_at"])
+        self.resource.refresh_from_db()
+        self.assertEqual(self.resource.title, "Newer title")
+
+    def test_archiving_also_invalidates_the_form_timestamp(self):
+        self.resource.status = Resource.Status.PUBLISHED
+        self.resource.save()
+        old_version = self.client.get(self.detail_url).data["updated_at"]
+        archived = self.client.post(reverse("resource-archive", args=[self.resource.pk]))
+        self.assertEqual(archived.status_code, 200)
+        stale = self.patch_resource({"title": "Stale title", "updated_at": old_version})
+        self.assertEqual(stale.status_code, 409)
+        self.assertEqual(stale.data["current_updated_at"], archived.data["updated_at"])
