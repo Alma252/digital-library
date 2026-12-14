@@ -4,6 +4,8 @@ export const users = [
   { id: 1, username: 'admin', email: 'admin@example.com', password: 'admin1234', role: 'admin', is_active: true, date_joined: '2026-09-01T08:00:00Z', last_login: '2026-12-10T08:00:00Z' },
   { id: 2, username: 'librarian', email: 'librarian@example.com', password: 'lib12345', role: 'librarian', is_active: true, date_joined: '2026-09-05T08:00:00Z', last_login: '2026-12-08T08:00:00Z' },
   { id: 3, username: 'user', email: 'user@example.com', password: 'user1234', role: 'user', is_active: true, date_joined: '2026-10-01T08:00:00Z', last_login: null },
+  // حساب superuser مثل بک‌اند با نقش admin نمایش داده می‌شود و از مسیر /users/ تغییرپذیر نیست
+  { id: 4, username: 'superadmin', email: 'superadmin@example.com', password: 'super12345', role: 'admin', is_active: true, is_superuser: true, date_joined: '2026-08-20T08:00:00Z', last_login: '2026-12-01T08:00:00Z' },
 ]
 
 export const categories = [
