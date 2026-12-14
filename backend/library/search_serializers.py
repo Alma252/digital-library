@@ -12,4 +12,7 @@ class ResourceSearchListSerializer(ResourceListSerializer):
         fields = ResourceListSerializer.Meta.fields + ["matched_in"]
 
     def get_matched_in(self, resource):
-        return ["metadata"]  # جست‌وجو در متن در قدم ۱۲ اضافه می‌شود
+        return [
+            label for label in ("metadata", "text")
+            if getattr(resource, f"{label}_match", False)
+        ]
