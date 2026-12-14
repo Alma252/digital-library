@@ -204,6 +204,46 @@ class TextSearchTests(SearchTestBase):
         self.assertEqual(self.search({**match, "search": "نایاب"}).data["count"], 1)
 
 
+    def test_text_search_combines_with_accessibility_categories_and_title_order(self):
+        first = Category.objects.create(name="اول")
+        second = Category.objects.create(name="دوم")
+        text_match = make("Zulu", policy=P.CONFIDENTIAL)
+        text_match.categories.add(first, second)
+        self.add_text(text_match, "university")
+        metadata_match = make("Alpha university")
+        metadata_match.categories.add(second)
+        self.add_text(make("Other category"), "university")
+        user = make_user("text_category_reader")
+        for category in (first, second):
+            AccessGrant.objects.create(user=user, category=category, operation="read")
+        self.client.force_authenticate(user)
+
+        # A visible, download-only source can pass the accessibility filter, but
+        # should not appear when the search terms are only in its file text.
+        download_only = make("Download only", policy=P.CONFIDENTIAL)
+        third = Category.objects.create(name="سوم")
+        inaccessible = make("Subscription university", policy=P.SUBSCRIPTION)
+        inaccessible.categories.add(third)
+        download_only.categories.add(third)
+        self.add_text(download_only, "university")
+        AccessGrant.objects.create(user=user, resource=download_only, operation="download")
+        response = self.search({
+            "search": "univ", "in_text": "true", "accessible": "true",
+            "category": [first.pk, second.pk, third.pk], "ordering": "title",
+        })
+        self.assertEqual(response.data["count"], 2)
+        self.assertEqual(
+            [(row["title"], row["matched_in"]) for row in response.data["results"]],
+            [("Alpha university", ["metadata"]), ("Zulu", ["text"])],
+        )
+
+        self.client.force_authenticate(make_user("text_category_librarian", "librarian"))
+        results = self.search({"search": "univ", "in_text": "true"}).data["results"]
+        self.assertIn((str(text_match.pk), ["text"]), [
+            (row["id"], row["matched_in"]) for row in results
+        ])
+
+
 class IndexFreshnessTests(SearchTestBase):
     def test_title_change_reindexes_and_old_word_disappears(self):
         resource = make("عنوان قدیمی")

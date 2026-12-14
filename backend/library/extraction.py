@@ -16,6 +16,7 @@ from django.utils import timezone
 
 from .audit import log_action
 from .models import FileText, FileVersion
+from .search_index import SEARCH_CONFIG
 from .text_normalize import normalize_fa
 
 logger = logging.getLogger(__name__)
@@ -240,7 +241,7 @@ def finish_version(version, status, text=None, error=""):
                     )
                     FileText.objects.filter(version=current).update(
                         search_vector=SearchVector(
-                            Value(normalized, output_field=TextField()), config="simple"
+                            Value(normalized, output_field=TextField()), config=SEARCH_CONFIG
                         )
                     )
             except (DataError, OperationalError):

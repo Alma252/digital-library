@@ -192,14 +192,14 @@
 
 در ترتیب `relevance`، امتیاز `ts_rank_cd` نزولی است. برای منبعی با چند فایل قابل جست‌وجو، بالاترین امتیاز حاصل از ترکیب فراداده با متن یک فایل جاری انتخاب می‌شود. در امتیاز برابر، منبع جدیدتر اول می‌آید و سپس `id` تعیین‌کننده است.
 
-**200:**
+**200** برای `GET /api/resources/?search=بوف&in_text=true`:
 ```json
 {
-  "count": 25,
+  "count": 1,
   "page": 1,
   "page_size": 10,
-  "total_pages": 3,
-  "next": "/api/resources/?page=2&page_size=10",
+  "total_pages": 1,
+  "next": null,
   "previous": null,
   "results": [
     {
@@ -213,7 +213,8 @@
       "file_type": "pdf",
       "access_status": "full",
       "status": "published",
-      "access_policy": "public"
+      "access_policy": "public",
+      "matched_in": ["metadata", "text"]
     }
   ]
 }

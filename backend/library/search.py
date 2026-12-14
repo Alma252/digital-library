@@ -101,9 +101,11 @@ def _apply_search(queryset, query, *, in_text, relevance, request):
 
     ctx = access.get_access_context(request)
     # فهرست اصلی از قبل حذف و دیده‌شدن را بررسی کرده است.
-    readable = Exists(Resource.objects.filter(pk=OuterRef("pk")).filter(
-        operation_q(ctx, (AccessGrant.Operation.READ,))
-    ))
+    readable = Value(True) if ctx.is_staff else Exists(
+        Resource.objects.filter(pk=OuterRef("pk")).filter(
+            operation_q(ctx, (AccessGrant.Operation.READ,))
+        )
+    )
     current_texts = FileText.objects.filter(
         version__file__resource_id=OuterRef("pk"),
         version__is_current=True,
