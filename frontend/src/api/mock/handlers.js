@@ -809,6 +809,17 @@ export async function createGrant(payload = {}) {
 const ACTIVITY_RESULTS = ['success', 'failure']
 // مثل ACTION_RE در بک‌اند: حرف کوچک لاتین، بعد حرف/رقم/_/. تا ۱۰۰ نویسه
 const ACTIVITY_ACTION_RE = /^[a-z][a-z0-9_.]{0,99}$/
+const ACTIVITY_BIGINT_MAX = 9223372036854775807n // هم‌اندازه‌ی BIGINT_MAX بک‌اند؛ BigInt تا دقت از دست نرود
+const BAD_ACTIVITY_ACTOR = 'شناسه عامل باید عدد صحیح باشد.'
+
+// مثل _parse_actor بک‌اند: فقط رقم ascii، حداکثر ۱۹ نویسه و در دامنه‌ی bigint
+function parseActivityActor(raw) {
+  const text = String(raw)
+  if (!/^\d{1,19}$/.test(text) || BigInt(text) > ACTIVITY_BIGINT_MAX) {
+    throw validationError({ actor: [BAD_ACTIVITY_ACTOR] })
+  }
+  return Number(text)
+}
 
 // مقدار تاریخ یا زمان ISO را می‌خواند؛ date-only برای «تا» تا پایان روز حساب می‌شود.
 function activityBound(raw, endOfDay) {
@@ -852,8 +863,16 @@ export async function listActivity(params = {}) {
 
   const actorRaw = params.actor
   const hasActor = actorRaw !== undefined && actorRaw !== null && actorRaw !== ''
-  if (hasActor && !/^\d+$/.test(String(actorRaw))) {
-    throw validationError({ actor: ['شناسه کاربر باید عدد صحیح باشد.'] })
+  const actorId = hasActor ? parseActivityActor(actorRaw) : null
+
+  // مثل بک‌اند: سقف طول نوع هدف و شناسه هدف زیر همان کلید ۴۰۰ می‌دهد
+  const targetType = String(params.target_type ?? '').trim()
+  if (targetType.length > 50) {
+    throw validationError({ target_type: ['نوع هدف حداکثر ۵۰ نویسه است.'] })
+  }
+  const targetId = String(params.target_id ?? '').trim()
+  if (targetId.length > 64) {
+    throw validationError({ target_id: ['شناسه هدف حداکثر ۶۴ نویسه است.'] })
   }
 
   const from = params.from ? activityBound(params.from, false) : null
@@ -870,7 +889,7 @@ export async function listActivity(params = {}) {
   }
 
   const filtered = activityLog.filter((entry) => {
-    if (hasActor && entry.actor_id !== Number(actorRaw)) return false
+    if (hasActor && entry.actor_id !== actorId) return false
     if (action) {
       // نام کامل یا پیشوند با نقطه؛ مثلاً resource. همه‌ی resource.* را می‌دهد
       if (action.endsWith('.')) {
@@ -880,7 +899,8 @@ export async function listActivity(params = {}) {
       }
     }
     if (params.result && entry.result !== params.result) return false
-    if (params.target_type && entry.target_type !== params.target_type) return false
+    if (targetType && entry.target_type !== targetType) return false
+    if (targetId && String(entry.target_id) !== targetId) return false
     const time = new Date(entry.created_at).getTime()
     if (from !== null && time < from) return false
     if (to !== null && time > to) return false

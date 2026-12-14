@@ -600,6 +600,35 @@ describe('mock: سابقه عملیات (بخش ۴ قرارداد ۲.۰)', () =>
     expect((await failure(() => mock.listActivity({ action: 'a'.repeat(101) }))).fieldErrors.action).toBeTruthy()
     clearTokens()
   })
+
+  it('فیلتر target_type و target_id با «و» کار می‌کند، مثل بک‌اند', async () => {
+    await loginAs('admin', 'admin1234')
+
+    expect((await mock.listActivity({ target_type: 'user' })).count).toBe(4)
+    expect((await mock.listActivity({ target_type: 'user', target_id: '3' })).count).toBe(3)
+    expect((await mock.listActivity({ target_id: '3' })).count).toBe(3)
+    expect((await mock.listActivity({ target_type: 'resource', target_id: '3' })).count).toBe(0)
+    expect((await mock.listActivity({ target_id: '999' })).count).toBe(0)
+    clearTokens()
+  })
+
+  it('actor و طول target_type/target_id خارج از دامنه ۴۰۰ زیر همان کلید می‌دهد', async () => {
+    await loginAs('admin', 'admin1234')
+
+    // ۲۰ نویسه، بیشتر از سقف ۱۹ نویسه‌ی bigint در بک‌اند
+    expect((await failure(() => mock.listActivity({ actor: '9'.repeat(20) }))).fieldErrors.actor).toBeTruthy()
+    // ۱۹ نویسه ولی بزرگ‌تر از BIGINT_MAX
+    expect((await failure(() => mock.listActivity({ actor: '9999999999999999999' }))).fieldErrors.actor).toBeTruthy()
+    expect((await failure(() => mock.listActivity({ actor: '-1' }))).fieldErrors.actor).toBeTruthy()
+
+    expect((await failure(() =>
+      mock.listActivity({ target_type: 'a'.repeat(51) }),
+    )).fieldErrors.target_type).toBeTruthy()
+    expect((await failure(() =>
+      mock.listActivity({ target_id: 'a'.repeat(65) }),
+    )).fieldErrors.target_id).toBeTruthy()
+    clearTokens()
+  })
 })
 
 describe('mock: تشخیص منبع مشابه و تعارض ویرایش', () => {
