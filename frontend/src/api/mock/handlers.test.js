@@ -587,4 +587,73 @@ describe('mock: سابقه عملیات (بخش ۴ قرارداد ۲.۰)', () =>
     expect((await failure(() => mock.listActivity({ from: 'bad-date' }))).fieldErrors.from).toBeTruthy()
     clearTokens()
   })
+
+  it('action با قالب نادرست ۴۰۰ زیر action می‌دهد، مثل بک‌اند', async () => {
+    await loginAs('admin', 'admin1234')
+
+    const upper = await failure(() => mock.listActivity({ action: 'RESOURCE' }))
+    expect(upper.status).toBe(400)
+    expect(upper.fieldErrors.action).toBeTruthy()
+
+    expect((await failure(() => mock.listActivity({ action: 'resource publish' }))).fieldErrors.action).toBeTruthy()
+    expect((await failure(() => mock.listActivity({ action: '1resource' }))).fieldErrors.action).toBeTruthy()
+    expect((await failure(() => mock.listActivity({ action: 'a'.repeat(101) }))).fieldErrors.action).toBeTruthy()
+    clearTokens()
+  })
+})
+
+describe('mock: تشخیص منبع مشابه و تعارض ویرایش', () => {
+  it('enforces access, validates the timestamp and rejects a stale write after publishing', async () => {
+    expect((await failure(() => mock.listSimilarResources({ title: 'منبع' }))).status).toBe(401)
+    await loginAs('librarian', 'lib12345')
+    const initialResources = [...resources]
+
+    try {
+      expect((await failure(() => mock.listSimilarResources())).status).toBe(400)
+      const created = await mock.createResource({ title: 'منبع آزمون تعارض ۴۶' })
+      expect(created).toMatchObject({ warnings: [], status: 'draft' })
+      expect((await failure(() => mock.updateResource(created.id, { title: 'ویرایش' }))).fieldErrors.updated_at).toBeTruthy()
+      expect((await failure(() => mock.updateResource(created.id, { updated_at: 'invalid' }))).fieldErrors.updated_at).toBeTruthy()
+
+      await mock.uploadResourceFile(created.id, { name: 'sample.pdf' })
+      const beforePublish = await mock.getResource(created.id)
+      await mock.publishResource(created.id)
+      const published = await mock.getResource(created.id)
+      const stale = await failure(() => mock.updateResource(created.id, {
+        title: 'عنوان ردشده',
+        updated_at: beforePublish.updated_at,
+      }))
+      expect(stale).toMatchObject({
+        status: 409, code: 'edit_conflict', data: { current_updated_at: published.updated_at },
+      })
+      expect((await mock.getResource(created.id)).title).toBe(created.title)
+      const updated = await mock.updateResource(created.id, { updated_at: published.updated_at, title: 'عنوان تازه' })
+      expect(updated).toMatchObject({ title: 'عنوان تازه', warnings: [] })
+      expect(updated.updated_at).not.toBe(published.updated_at)
+    } finally {
+      resources.splice(0, resources.length, ...initialResources)
+      clearTokens()
+    }
+  })
+
+  it('uses the same normalized matches for the endpoint and write warnings', async () => {
+    await loginAs('librarian', 'lib12345')
+    const initialResources = [...resources]
+    try {
+      const first = await mock.createResource({ title: 'كِتاب—آزمون', isbn: '۱۲۳-۴۵۶' })
+      const second = await mock.createResource({ title: 'کتاب آزمون', isbn: '123 456' })
+      const matches = await mock.listSimilarResources({ title: second.title, isbn: second.isbn, exclude: second.id })
+      const match = { id: first.id, title: first.title, status: 'draft' }
+      expect(matches).toEqual({ title_matches: [match], isbn_matches: [match] })
+      expect(second.warnings).toMatchObject([
+        { code: 'similar_title', resource_ids: [first.id] },
+        { code: 'similar_isbn', resource_ids: [first.id] },
+      ])
+      const updated = await mock.updateResource(second.id, { title: 'عنوان دیگر', updated_at: second.updated_at })
+      expect(updated.warnings).toMatchObject([{ code: 'similar_isbn', resource_ids: [first.id] }])
+    } finally {
+      resources.splice(0, resources.length, ...initialResources)
+      clearTokens()
+    }
+  })
 })

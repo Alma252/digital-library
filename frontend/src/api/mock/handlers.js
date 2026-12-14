@@ -17,6 +17,9 @@ function apiError(status, body) {
 
 const required = 'این فیلد الزامی است.'
 
+const validationError = (errors) =>
+  apiError(400, { code: 'validation_error', message: 'ورودی نامعتبر است.', errors })
+
 function currentUser() {
   const token = getAccessToken() || ''
   const match = token.match(/^mock-access-(\d+)/)
@@ -267,7 +270,7 @@ export async function publishResource(id) {
   }
 
   resource.status = 'published'
-  resource.updated_at = new Date().toISOString()
+  touchResource(resource)
   return toDetail(resource, user)
 }
 
@@ -287,7 +290,7 @@ export async function archiveResource(id) {
   }
 
   resource.status = 'archived'
-  resource.updated_at = new Date().toISOString()
+  touchResource(resource)
   return toDetail(resource, user)
 }
 
@@ -319,15 +322,67 @@ export async function listAuthors(params = {}) {
 }
 
 
+const similarityFields = [
+  ['title', /[\s\p{P}]/gu, 500, 'منبعی با عنوان مشابه وجود دارد.'],
+  ['isbn', /[\s-]/g, 20, 'منبعی با شابک مشابه وجود دارد.'],
+]
+
+function similarityKey(value, ignored) {
+  return normalizeFa(String(value ?? '').normalize('NFKC')
+    .replace(/[أإ]/g, 'ا').replace(/ؤ/g, 'و').replace(/ة/g, 'ه')
+    .replace(/[\p{Mn}ـ\u200c\u200d]/gu, '')).replace(ignored, '')
+}
+
+function similarResources(params, exclude) {
+  const candidates = resources.filter((resource) => !resource.is_deleted && resource.id !== exclude)
+    .sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at) || byId(a, b))
+  return Object.fromEntries(similarityFields.map(([field, ignored]) => {
+    const key = similarityKey(params[field], ignored)
+    const matches = key ? candidates.filter((resource) => similarityKey(resource[field], ignored) === key) : []
+    return [`${field}_matches`, matches.slice(0, 5).map(({ id, title, status }) => ({ id, title, status }))]
+  }))
+}
+
+function resourceWriteResponse(resource, user) {
+  const matches = similarResources(resource, resource.id)
+  const warnings = similarityFields.flatMap(([field, , , message]) => {
+    const resource_ids = matches[`${field}_matches`].map(({ id }) => id)
+    return resource_ids.length ? [{ code: `similar_${field}`, message, resource_ids }] : []
+  })
+  return { ...toDetail(resource, user), warnings }
+}
+
+export async function listSimilarResources({ title = '', isbn = '', exclude } = {}) {
+  await delay()
+  requireStaff(currentUser())
+  const params = { title: String(title).trim(), isbn: String(isbn).trim() }
+  const errors = {}
+  for (const [field, , limit] of similarityFields) {
+    if (params[field].length > limit) errors[field] = [`حداکثر ${limit} نویسه وارد کنید.`]
+  }
+  if (exclude !== undefined && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(exclude)) {
+    errors.exclude = ['شناسه نامعتبر است.']
+  }
+  if (Object.keys(errors).length) throw validationError(errors)
+  if (!params.title && !params.isbn) {
+    throw validationError({ non_field_errors: ['عنوان یا شابک را وارد کنید.'] })
+  }
+  return similarResources(params, exclude?.toLowerCase())
+}
+
+function touchResource(resource) {
+  resource.updated_at = new Date(Math.max(Date.now(), Date.parse(resource.updated_at) + 1)).toISOString()
+}
+
 export async function createResource(payload = {}) {
   await delay()
   const user = currentUser()
-  if (!isStaff(user)) throw apiError(403, { code: 'forbidden', message: 'اجازه ثبت منبع ندارید.' })
+  requireStaff(user)
   if (!String(payload.title || '').trim()) {
     throw apiError(400, { code: 'validation_error', message: 'ورودی نامعتبر است.', errors: { title: ['عنوان الزامی است.'] } })
   }
   const resource = {
-    id: `00000000-0000-4000-8000-${String(Date.now()).slice(-12).padStart(12, '0')}`,
+    id: crypto.randomUUID(),
     title: payload.title.trim(),
     authors: (payload.author_ids || []).map((id) => authors.find((item) => item.id === id)).filter(Boolean),
     publisher: payload.publisher || '',
@@ -340,15 +395,29 @@ export async function createResource(payload = {}) {
     created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
   }
   resources.unshift(resource)
-  return { id: resource.id }
+  return resourceWriteResponse(resource, user)
 }
 
 export async function updateResource(id, payload = {}) {
   await delay()
   const user = currentUser()
-  if (!isStaff(user)) throw apiError(403, { code: 'forbidden', message: 'اجازه ویرایش منبع ندارید.' })
-  const resource = resources.find((item) => item.id === id)
-  if (!resource) throw apiError(404, { code: 'not_found', message: 'منبع پیدا نشد.' })
+  requireStaff(user)
+  const resource = findActiveResource(id)
+  const timestamp = payload.updated_at
+  const version = typeof timestamp === 'string' && /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/.test(timestamp)
+    ? Date.parse(timestamp) : NaN
+  if (timestamp === undefined) throw validationError({ updated_at: [required] })
+  if (!Number.isFinite(version)) throw validationError({ updated_at: ['تاریخ و زمان نامعتبر است.'] })
+  if (version !== Date.parse(resource.updated_at)) {
+    throw apiError(409, {
+      code: 'edit_conflict',
+      message: 'این منبع بعد از باز کردن فرم تغییر کرده است.',
+      current_updated_at: resource.updated_at,
+    })
+  }
+  if (payload.title !== undefined && !String(payload.title || '').trim()) {
+    throw validationError({ title: ['عنوان الزامی است.'] })
+  }
   if (payload.title !== undefined) resource.title = payload.title.trim()
   if (payload.publisher !== undefined) resource.publisher = payload.publisher
   if (payload.author_ids !== undefined) resource.authors = payload.author_ids.map((authorId) => authors.find((item) => item.id === authorId)).filter(Boolean)
@@ -356,8 +425,8 @@ export async function updateResource(id, payload = {}) {
   for (const key of ['publication_year', 'calendar', 'language', 'description', 'keywords', 'isbn', 'access_policy']) {
     if (payload[key] !== undefined) resource[key] = payload[key]
   }
-  resource.updated_at = new Date().toISOString()
-  return { id: resource.id }
+  touchResource(resource)
+  return resourceWriteResponse(resource, user)
 }
 export async function uploadResourceFile(id, file) {
   await delay()
@@ -395,7 +464,7 @@ export async function uploadResourceFile(id, file) {
   }
   resource.files = [...(resource.files || []).filter((item) => item.file_type !== type), uploaded]
   resource.file_type = resource.file_type || type
-  resource.updated_at = new Date().toISOString()
+  touchResource(resource)
   return { id: uploaded.id, original_name: name, file_type: type, size: uploaded.size, processing_status: 'ready' }
 }
 
@@ -604,9 +673,6 @@ function toGrant(grant) {
 const GRANT_OPERATIONS = ['view_info', 'preview', 'read', 'download']
 const GRANT_STATE_VALUES = ['active', 'scheduled', 'expired', 'revoked']
 
-const validationError = (errors) =>
-  apiError(400, { code: 'validation_error', message: 'ورودی نامعتبر است.', errors })
-
 // لغونشده = revoked_at خالی؛ مجوز یکسان یعنی همان گیرنده، همان هدف و همان عملیات
 export async function listGrants(params = {}) {
   await delay()
@@ -741,6 +807,8 @@ export async function createGrant(payload = {}) {
 // ───────── سابقه‌ی عملیات (بخش ۴ قرارداد ۲.۰) ─────────
 
 const ACTIVITY_RESULTS = ['success', 'failure']
+// مثل ACTION_RE در بک‌اند: حرف کوچک لاتین، بعد حرف/رقم/_/. تا ۱۰۰ نویسه
+const ACTIVITY_ACTION_RE = /^[a-z][a-z0-9_.]{0,99}$/
 
 // مقدار تاریخ یا زمان ISO را می‌خواند؛ date-only برای «تا» تا پایان روز حساب می‌شود.
 function activityBound(raw, endOfDay) {
@@ -771,6 +839,13 @@ export async function listActivity(params = {}) {
   await delay()
   requireAdmin(currentUser())
 
+  const action = String(params.action ?? '').trim()
+  if (action && !ACTIVITY_ACTION_RE.test(action)) {
+    throw validationError({
+      action: ['نام عملیات نامعتبر است؛ مثلاً resource.publish یا پیشوند resource. .'],
+    })
+  }
+
   if (params.result && !ACTIVITY_RESULTS.includes(params.result)) {
     throw validationError({ result: ['نتیجه باید success یا failure باشد.'] })
   }
@@ -794,7 +869,6 @@ export async function listActivity(params = {}) {
     throw validationError({ to: ['بازه‌ی زمانی برعکس است؛ پایان باید بعد از شروع باشد.'] })
   }
 
-  const action = String(params.action ?? '').trim()
   const filtered = activityLog.filter((entry) => {
     if (hasActor && entry.actor_id !== Number(actorRaw)) return false
     if (action) {
