@@ -9,6 +9,7 @@ from .subscription_views import SubscriptionViewSet
 from .grant_views import GrantViewSet, grant_detail_not_allowed
 from .activity_views import ActivityLogViewSet
 from .extraction_views import request_extraction
+from .panel_views import PanelResourceList
 
 
 
@@ -23,6 +24,7 @@ router.register("grants", GrantViewSet, basename="grant")
 router.register("activity", ActivityLogViewSet, basename="activity")
 
 urlpatterns = router.urls + [
+    path("panel/resources/", PanelResourceList.as_view(), name="panel-resource-list"),
     path(
         "grants/<int:pk>/",
         grant_detail_not_allowed,

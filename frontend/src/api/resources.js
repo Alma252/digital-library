@@ -8,6 +8,10 @@ const data = (request) => request.then((response) => response.data)
 export const listResources = (params) =>
   USE_MOCK ? mock.listResources(params) : data(client.get('/resources/', { params }))
 
+// params: { search, status, access_policy, file_type, extraction, page, page_size }
+export const listPanelResources = (params) =>
+  USE_MOCK ? mock.listPanelResources(params) : data(client.get('/panel/resources/', { params }))
+
 export const getResource = (id) => (USE_MOCK ? mock.getResource(id) : data(client.get(`/resources/${id}/`)))
 
 export const listCategories = () => (USE_MOCK ? mock.listCategories() : data(client.get('/categories/')))

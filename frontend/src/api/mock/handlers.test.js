@@ -575,3 +575,44 @@ describe('mock: تشخیص منبع مشابه و تعارض ویرایش', () =
     }
   })
 })
+
+describe('mock: فهرست منابع پنل', () => {
+  it('matches normalized title and authors and applies both file filters to a current version', async () => {
+    expect((await failure(() => mock.listPanelResources())).status).toBe(401)
+    await loginAs('librarian', 'lib12345')
+    const initialResources = [...resources]
+
+    try {
+      const row = {
+        created_at: '2026-12-09T10:00:00Z',
+        updated_at: '2026-12-09T10:00:00Z',
+        id: '00000000-0000-4000-8000-000000000046',
+        title: 'كِتاب‌هاى آزمایش ۱۴۰۳',
+        authors: [{ id: 1, name: 'علي رضايى' }],
+        status: 'archived',
+        access_policy: 'restricted',
+        files: [
+          { id: 1, file_type: 'pdf', extraction_status: 'pending', is_current: false },
+          { id: 2, file_type: 'pdf', extraction_status: 'done', is_current: true },
+          { id: 3, file_type: 'epub', extraction_status: 'pending', is_current: true },
+        ],
+      }
+      const noCurrent = { ...row, id: '00000000-0000-4000-8000-000000000047', files: row.files.slice(0, 1) }
+      resources.push(row, noCurrent, { ...row, id: 'deleted-panel-resource', is_deleted: true })
+      const filters = { search: 'کتابهای 1403 رضا', status: 'archived', access_policy: 'restricted' }
+      const matches = await mock.listPanelResources({ ...filters, file_type: 'pdf', extraction: 'done' })
+      expect(matches).toMatchObject({
+        count: 1,
+        results: [{ id: row.id, file_type: 'epub', files: [{ id: 2, extraction_status: 'done' }, { id: 3 }] }],
+      })
+      expect((await mock.listPanelResources({ ...filters, file_type: 'pdf', extraction: 'pending' })).results).toEqual([])
+      expect((await mock.listPanelResources({ ...filters, extraction: 'no_file' })).results).toMatchObject([
+        { id: noCurrent.id, file_type: null, files: [] },
+      ])
+      expect((await failure(() => mock.listPanelResources({ extraction: 'ready' }))).fieldErrors.extraction).toBeTruthy()
+    } finally {
+      resources.splice(0, resources.length, ...initialResources)
+      clearTokens()
+    }
+  })
+})
