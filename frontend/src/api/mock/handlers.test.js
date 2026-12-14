@@ -612,6 +612,20 @@ describe('mock: ساخت و تغییر کاربر (بخش ۳ قرارداد ۲.�
     clearTokens()
   })
 
+  it('is_active متنی مثل DRF خوانده می‌شود و مقدار نامعتبر ۴۰۰ زیر is_active می‌دهد', async () => {
+    await loginAs('admin', 'admin1234')
+
+    const byString = await mock.updateUser(3, { is_active: 'false' })
+    expect(byString.is_active).toBe(false)
+    const back = await mock.updateUser(3, { is_active: 'true' })
+    expect(back.is_active).toBe(true)
+
+    const invalid = await failure(() => mock.updateUser(3, { is_active: 'maybe' }))
+    expect(invalid.status).toBe(400)
+    expect(invalid.fieldErrors.is_active).toBeTruthy()
+    clearTokens()
+  })
+
   it('قواعد نام کاربری و ایمیل مثل بک‌اند: طول، نویسه‌های مجاز و iexact', async () => {
     await loginAs('admin', 'admin1234')
 
@@ -631,9 +645,37 @@ describe('mock: ساخت و تغییر کاربر (بخش ۳ قرارداد ۲.�
     expect(upperEmail.fieldErrors.email).toBe('این ایمیل قبلاً ثبت شده است.')
 
     const pacman = await mock.createUser({
-      username: 'کاربر.تازه', email: 'taze@example.com', password: 'password12', role: 'user',
+      username: 'کاربر.تازه', email: 'taze@example.com', password: 'catalog123', role: 'user',
     })
     expect(pacman.username).toBe('کاربر.تازه')
+    clearTokens()
+  })
+
+  it('رمز با قواعد validate_password بک‌اند بررسی می‌شود و پیام انگلیسی است', async () => {
+    await loginAs('admin', 'admin1234')
+
+    const short = await failure(() =>
+      mock.createUser({ username: 'shortpw', email: 'shortpw@example.com', password: 'abc123', role: 'user' }),
+    )
+    expect(short.fieldErrors.password).toBe(
+      'This password is too short. It must contain at least 8 characters.',
+    )
+
+    // رمز تمام‌عددى که در فهرست رایج جنگو نیست
+    const numeric = await failure(() =>
+      mock.createUser({ username: 'numpw', email: 'numpw@example.com', password: '84213755', role: 'user' }),
+    )
+    expect(numeric.fieldErrors.password).toBe('This password is entirely numeric.')
+
+    const common = await failure(() =>
+      mock.createUser({ username: 'commonpw', email: 'commonpw@example.com', password: 'password12', role: 'user' }),
+    )
+    expect(common.fieldErrors.password).toBe('This password is too common.')
+
+    const strong = await mock.createUser({
+      username: 'strongpw', email: 'strongpw@example.com', password: 'catalog123', role: 'user',
+    })
+    expect(strong.username).toBe('strongpw')
     clearTokens()
   })
 

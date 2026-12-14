@@ -184,6 +184,13 @@ export default function Users() {
       delete next[key]
       return next
     })
+    // خطای فیلد که از سرور آمده هم با تایپ دوباره پاک می‌شود
+    setFormError((current) => {
+      if (!current?.fieldErrors?.[key]) return current
+      const fieldErrors = { ...current.fieldErrors }
+      delete fieldErrors[key]
+      return { ...current, fieldErrors }
+    })
   }
 
   async function handleCreate(event) {

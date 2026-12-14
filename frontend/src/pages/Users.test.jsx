@@ -61,8 +61,13 @@ describe('پنل کاربران و نقش‌ها (F5)', () => {
     await user.type(within(form).getByLabelText(/رمز عبور/), '123')
     await user.click(within(form).getByRole('button', { name: 'ساخت کاربر' }))
 
-    // پیام از سرور (mock) می‌آید، نه از یک قاعده‌ی تکراری در فرم
-    expect(await within(form).findByText('رمز عبور باید حداقل ۸ نویسه باشد.')).toBeInTheDocument()
+    // پیام از سرور (mock) می‌آید، نه از یک قاعده‌ی تکراری در فرم؛
+    // متن هم همان خروجی validate_password جنگو با LANGUAGE_CODE='en-us' است
+    expect(
+      await within(form).findByText(
+        'This password is too short. It must contain at least 8 characters.',
+      ),
+    ).toBeInTheDocument()
   })
 
   it('غیرفعال‌کردن با تأیید نام کاربر انجام می‌شود و انصراف چیزی را عوض نمی‌کند', async () => {
@@ -130,7 +135,7 @@ describe('پنل کاربران و نقش‌ها (F5)', () => {
 
     await user.type(within(form).getByLabelText(/نام کاربری/), 'newstaff')
     await user.type(within(form).getByLabelText(/ایمیل/), 'newstaff@example.com')
-    await user.type(within(form).getByLabelText(/رمز عبور/), 'secret123')
+    await user.type(within(form).getByLabelText(/رمز عبور/), 'catalog123')
     await user.selectOptions(roles, 'librarian')
     await user.click(within(form).getByRole('button', { name: 'ساخت کاربر' }))
 

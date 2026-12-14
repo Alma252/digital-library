@@ -1,5 +1,6 @@
 import { normalizeFa } from '../../utils/normalizeFa.js'
 import { getAccessToken } from '../tokens.js'
+import { COMMON_PASSWORDS } from './common-passwords.js'
 import { authors, categories, grants, groups, resources, subscriptions, users } from './data.js'
 
 // ───────── ابزارها ─────────
@@ -618,6 +619,22 @@ const toUser = (user) => ({
 // نقش‌هایی که از مسیر /users/ قابل دادن هستند؛ ارتقا به مدیر از این مسیر ممکن نیست
 const USER_ROLES = ['librarian', 'user']
 
+// پیام‌های validate_password جنگو با LANGUAGE_CODE='en-us'، عیناً همان متن سرور
+const PASSWORD_MIN_LENGTH = 8
+const PASSWORD_TOO_SHORT =
+  'This password is too short. It must contain at least 8 characters.'
+const PASSWORD_TOO_COMMON = 'This password is too common.'
+const PASSWORD_NUMERIC = 'This password is entirely numeric.'
+
+// همان قاعده‌ی سرور: حداقل طول، رمز رایج و رمز تمام‌عددی. همه‌ی پیام‌ها با هم برمی‌گردند.
+function passwordProblems(password) {
+  const problems = []
+  if (password.length < PASSWORD_MIN_LENGTH) problems.push(PASSWORD_TOO_SHORT)
+  if (COMMON_PASSWORDS.has(password.toLowerCase())) problems.push(PASSWORD_TOO_COMMON)
+  if (/^\d+$/.test(password)) problems.push(PASSWORD_NUMERIC)
+  return problems
+}
+
 // نقش‌های مجاز فیلتر، مثل بک‌اند (بخش ۳)
 const FILTER_ROLES = ['admin', 'librarian', 'user']
 
@@ -683,7 +700,7 @@ export async function createUser(payload = {}) {
   }
 
   if (!password) errors.password = [required]
-  else if (password.length < 8) errors.password = ['رمز عبور باید حداقل ۸ نویسه باشد.']
+  else if (passwordProblems(password).length) errors.password = passwordProblems(password)
 
   if (!USER_ROLES.includes(role)) {
     errors.role = ['نقش باید librarian یا user باشد؛ ساخت یا ارتقا به مدیر از این مسیر ممکن نیست.']
@@ -738,14 +755,29 @@ export async function updateUser(id, payload = {}) {
     })
   }
 
+  // is_active از فرم رشته می‌آید؛ DRF '»false«' را false می‌گیرد و مقدار دیگر را ۴۰۰ می‌دهد
+  let nextActive
+  if (payload.is_active !== undefined) {
+    if (payload.is_active === true || payload.is_active === 'true') nextActive = true
+    else if (payload.is_active === false || payload.is_active === 'false') nextActive = false
+    else {
+      throw validationError({ is_active: ['مقدار is_active باید true یا false باشد.'] })
+    }
+  }
+
   const roleChanges = payload.role !== undefined && payload.role !== user.role
-  const deactivates = payload.is_active === false && user.is_active !== false
+  const deactivates = nextActive === false && user.is_active !== false
+  // مدیر ارشد هم در شمارش مدیران فعال می‌آید، مثل active_admin_count بک‌اند
   const otherActiveAdmins = users.filter(
-    (item) => item.role === 'admin' && item.is_active !== false && item.id !== user.id,
+    (item) =>
+      (item.role === 'admin' || item.is_superuser) &&
+      item.is_active !== false &&
+      item.id !== user.id,
   )
 
   // تغییر نقش یا غیرفعال‌کردن آخرین مدیر فعال ← ۴۰۹ last_admin، با پیام بک‌اند
-  const lastAdmin = otherActiveAdmins.length === 0 && user.role === 'admin'
+  const lastAdmin =
+    otherActiveAdmins.length === 0 && (user.role === 'admin' || user.is_superuser)
   if (lastAdmin && (roleChanges || deactivates)) {
     throw apiError(409, {
       code: 'last_admin',
@@ -754,7 +786,7 @@ export async function updateUser(id, payload = {}) {
   }
 
   if (payload.role !== undefined) user.role = payload.role
-  if (payload.is_active !== undefined) user.is_active = Boolean(payload.is_active)
+  if (nextActive !== undefined) user.is_active = nextActive
   return toUser(user)
 }
 
