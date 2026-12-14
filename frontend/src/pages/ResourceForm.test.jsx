@@ -35,6 +35,7 @@ const existingResource = {
   keywords: '',
   isbn: '',
   access_policy: 'public',
+  updated_at: '2026-12-09T10:30:00Z',
   files: [],
 }
 
@@ -59,6 +60,56 @@ describe('ResourceForm file validation', () => {
     api.createResource.mockResolvedValue({ id: '456' })
     api.updateResource.mockResolvedValue({ id: '123' })
     api.uploadResourceFile.mockResolvedValue({})
+  })
+
+  it('reloads a conflicted resource and preserves the draft and file', async () => {
+    const latest = {
+      ...existingResource,
+      title: 'عنوان جدید سرور',
+      publisher: 'ناشر جدید سرور',
+      updated_at: '2026-12-09T11:00:00Z',
+    }
+    api.getResource.mockResolvedValueOnce(existingResource).mockResolvedValueOnce(latest)
+    api.updateResource.mockRejectedValueOnce({
+      response: {
+        status: 409,
+        data: { code: 'edit_conflict', message: 'نسخهٔ جدیدتری وجود دارد.' },
+      },
+    })
+    const user = userEvent.setup()
+    renderForm('/resources/123/edit')
+    await screen.findByRole('heading', { name: 'ویرایش منبع' })
+    const title = screen.getByLabelText('عنوان *')
+    await user.clear(title)
+    await user.type(title, 'عنوان ویرایش من')
+    const file = new File(['pdf'], 'resource.pdf', { type: 'application/pdf' })
+    await user.upload(screen.getByLabelText('جایگزینی فایل'), file)
+    const save = screen.getByRole('button', { name: 'ذخیره تغییرات' })
+    await user.click(save)
+
+    expect(api.updateResource).toHaveBeenNthCalledWith(1, '123', {
+      title: 'عنوان ویرایش من',
+      updated_at: existingResource.updated_at,
+    })
+    expect(await screen.findByRole('alert')).toHaveTextContent('نسخهٔ جدیدتری وجود دارد.')
+    expect(save).toBeDisabled()
+    expect(api.uploadResourceFile).not.toHaveBeenCalled()
+
+    await user.click(screen.getByRole('button', { name: 'بارگذاری دوبارهٔ منبع' }))
+    const keep = await screen.findByRole('button', { name: 'نگه داشتن مقادیر فرم برای این فیلدها' })
+    expect(screen.getByRole('alert')).toHaveTextContent('عنوان')
+    expect(title).toHaveValue('عنوان ویرایش من')
+    expect(screen.getByLabelText('ناشر')).toHaveValue(latest.publisher)
+    expect(save).toBeDisabled()
+
+    await user.click(keep)
+    await user.click(save)
+    expect(api.updateResource).toHaveBeenNthCalledWith(2, '123', {
+      title: 'عنوان ویرایش من',
+      updated_at: latest.updated_at,
+    })
+    expect(api.uploadResourceFile).toHaveBeenCalledWith('123', file)
+    await screen.findByText('صفحه جزئیات')
   })
 
   it.each([

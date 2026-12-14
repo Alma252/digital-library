@@ -21,6 +21,9 @@ export const createResource = (payload) =>
 export const updateResource = (id, payload) =>
   USE_MOCK ? mock.updateResource(id, payload) : data(client.patch(`/resources/${id}/`, payload))
 
+export const listSimilarResources = (params) =>
+  USE_MOCK ? mock.listSimilarResources(params) : data(client.get('/resources/similar/', { params }))
+
 export const uploadResourceFile = (id, file) => {
   if (USE_MOCK) return mock.uploadResourceFile(id, file)
   const body = new FormData()
