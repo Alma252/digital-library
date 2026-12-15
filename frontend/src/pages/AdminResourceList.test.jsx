@@ -56,6 +56,9 @@ describe('پنل مدیریت منابع (F4)', () => {
     expect(within(screen.getByRole('table')).getByText('پیش‌نویس')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /^حذف/ })).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'ویرایش «Learning React Step by Step»' })).toBeInTheDocument()
+    // پنل فیلتر زبان و دسته‌بندی ندارد چون GET /panel/resources/ آن‌ها را نمی‌شناسد.
+    expect(screen.queryByLabelText('زبان')).not.toBeInTheDocument()
+    expect(screen.queryByText('دسته‌بندی')).not.toBeInTheDocument()
   })
 
   it('فیلتر وضعیت انتشار در URL ذخیره می‌شود و نتیجه را محدود می‌کند', async () => {
@@ -151,7 +154,9 @@ describe('پنل مدیریت منابع (F4)', () => {
     const resource = resources[0]
     const file = resource.files[0]
     const previous = file.extraction_status
+    const previousStarted = file.extraction_started_at
     file.extraction_status = 'processing'
+    file.extraction_started_at = new Date().toISOString()
 
     try {
       await loginAs('librarian', 'lib12345')
@@ -160,10 +165,11 @@ describe('پنل مدیریت منابع (F4)', () => {
       expect(within(row).getByText(/در حال پردازش/)).toBeInTheDocument()
 
       await userEvent.click(within(row).getByRole('button', { name: 'اجرای دوباره' }))
-      expect(await screen.findByText('این فایل در حال پردازش است.')).toBeInTheDocument()
+      expect(await screen.findByText('این فایل همین حالا در حال پردازش است.')).toBeInTheDocument()
       expect(file.extraction_status).toBe('processing')
     } finally {
       file.extraction_status = previous
+      file.extraction_started_at = previousStarted
     }
   })
 

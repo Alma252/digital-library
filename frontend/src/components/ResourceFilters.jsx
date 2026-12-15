@@ -27,7 +27,16 @@ const ORDERING_LABELS = {
  * تغییر هر فیلتر صفحه را به ۱ برمی‌گرداند (page: '').
  * errors پیام‌های اعتبارسنجی پارامترها است (بخش ۷ قرارداد).
  */
-export default function ResourceFilters({ values, categories, hasFilters, errors = {}, onChange, onClear, showStatus = false }) {
+export default function ResourceFilters({
+  values,
+  categories = [],
+  hasFilters,
+  errors = {},
+  onChange,
+  onClear,
+  showStatus = false,
+  showLanguageCategory = true,
+}) {
   const [searchText, setSearchText] = useState(values.search)
   const [syncedSearch, setSyncedSearch] = useState(values.search)
 
@@ -82,34 +91,36 @@ export default function ResourceFilters({ values, categories, hasFilters, errors
         )}
       </form>
 
-      <details className="multi-filter">
-        <summary className="field__input multi-filter__summary">
-          دسته‌بندی
-          {values.category.length > 0 && <span className="multi-filter__count"> ({faNumber(values.category.length)} انتخاب)</span>}
-        </summary>
-        <fieldset className="multi-filter__options">
-          <legend className="visually-hidden">دسته‌بندی (می‌توانید چند مورد انتخاب کنید)</legend>
-          {categories.map((category) => {
-            const id = String(category.id)
-            const checked = values.category.includes(id)
-            return (
-              <label key={id} className="multi-filter__option">
-                <input
-                  type="checkbox"
-                  checked={checked}
-                  onChange={() =>
-                    onChange({
-                      category: checked ? values.category.filter((value) => value !== id) : [...values.category, id],
-                      page: '',
-                    })
-                  }
-                />
-                {category.name}
-              </label>
-            )
-          })}
-        </fieldset>
-      </details>
+      {showLanguageCategory && (
+        <details className="multi-filter">
+          <summary className="field__input multi-filter__summary">
+            دسته‌بندی
+            {values.category.length > 0 && <span className="multi-filter__count"> ({faNumber(values.category.length)} انتخاب)</span>}
+          </summary>
+          <fieldset className="multi-filter__options">
+            <legend className="visually-hidden">دسته‌بندی (می‌توانید چند مورد انتخاب کنید)</legend>
+            {categories.map((category) => {
+              const id = String(category.id)
+              const checked = values.category.includes(id)
+              return (
+                <label key={id} className="multi-filter__option">
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() =>
+                      onChange({
+                        category: checked ? values.category.filter((value) => value !== id) : [...values.category, id],
+                        page: '',
+                      })
+                    }
+                  />
+                  {category.name}
+                </label>
+              )
+            })}
+          </fieldset>
+        </details>
+      )}
 
       {showStatus && (
         <>
@@ -143,13 +154,11 @@ export default function ResourceFilters({ values, categories, hasFilters, errors
               onChange={(event) => onChange({ access_policy: event.target.value, page: '' })}
             >
               <option value="">همه</option>
-              {Object.entries(ACCESS_POLICY_LABELS)
-                .filter(([code]) => code !== 'members')
-                .map(([code, name]) => (
-                  <option key={code} value={code}>
-                    {name}
-                  </option>
-                ))}
+              {Object.entries(ACCESS_POLICY_LABELS).map(([code, name]) => (
+                <option key={code} value={code}>
+                  {name}
+                </option>
+              ))}
             </select>
           </div>
 
@@ -174,24 +183,26 @@ export default function ResourceFilters({ values, categories, hasFilters, errors
         </>
       )}
 
-      <div className="field">
-        <label className="field__label" htmlFor="filter-language">
-          زبان
-        </label>
-        <select
-          id="filter-language"
-          className="field__input"
-          value={values.language}
-          onChange={(event) => onChange({ language: event.target.value, page: '' })}
-        >
-          <option value="">همه</option>
-          {Object.entries(LANGUAGE_LABELS).map(([code, name]) => (
-            <option key={code} value={code}>
-              {name}
-            </option>
-          ))}
-        </select>
-      </div>
+      {showLanguageCategory && (
+        <div className="field">
+          <label className="field__label" htmlFor="filter-language">
+            زبان
+          </label>
+          <select
+            id="filter-language"
+            className="field__input"
+            value={values.language}
+            onChange={(event) => onChange({ language: event.target.value, page: '' })}
+          >
+            <option value="">همه</option>
+            {Object.entries(LANGUAGE_LABELS).map(([code, name]) => (
+              <option key={code} value={code}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
 
       <div className="field">
         <label className="field__label" htmlFor="filter-file-type">

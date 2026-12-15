@@ -13,8 +13,6 @@ export const ACCESS_POLICY_LABELS = {
   subscription: 'طرح اشتراک',
   restricted: 'اختصاصی',
   confidential: 'محرمانه',
-  // مقدار قدیمی داده‌ی نمونه تا وقتی mock به قرارداد ۱.۴ منتقل شود
-  members: 'کاربران ثبت‌نام‌شده',
 }
 
 // وضعیت استخراج متن (بخش ۶ قرارداد ۲.۰)

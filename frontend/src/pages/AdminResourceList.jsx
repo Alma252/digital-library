@@ -3,7 +3,6 @@ import { Link, useSearchParams } from 'react-router-dom'
 import {
   archiveResource,
   deleteResource,
-  listCategories,
   listPanelResources,
   publishResource,
   requestExtraction,
@@ -27,7 +26,7 @@ import '../components/forms.css'
 import '../components/resource-list.css'
 import '../components/panel.css'
 
-const FILTER_KEYS = ['search', 'status', 'access_policy', 'file_type', 'extraction', 'language']
+const FILTER_KEYS = ['search', 'status', 'access_policy', 'file_type', 'extraction']
 
 const ACTIONS = {
   publish: {
@@ -97,7 +96,6 @@ function actionErrorMessage(error) {
 export default function AdminResourceList() {
   const { user } = useAuth()
   const [searchParams, setSearchParams] = useSearchParams()
-  const [categories, setCategories] = useState([])
   const [pending, setPending] = useState(null)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
@@ -107,23 +105,13 @@ export default function AdminResourceList() {
 
   // مثل فهرست عمومی، همه‌ی حالت صفحه در URL می‌ماند تا لینک قابل اشتراک باشد.
   const page = Math.max(1, Number(searchParams.get('page')) || 1)
-  const filters = {
-    ...Object.fromEntries(FILTER_KEYS.map((key) => [key, searchParams.get(key) || ''])),
-    category: searchParams.getAll('category').filter(Boolean),
-  }
-  const hasFilters = FILTER_KEYS.some((key) => filters[key]) || filters.category.length > 0
+  const filters = Object.fromEntries(FILTER_KEYS.map((key) => [key, searchParams.get(key) || '']))
+  const hasFilters = FILTER_KEYS.some((key) => filters[key])
 
   const params = { page }
   for (const key of FILTER_KEYS) if (filters[key]) params[key] = filters[key]
-  if (filters.category.length > 0) params.category = filters.category
 
   const { status, data, error, reload } = useResourceList(params, listPanelResources)
-
-  useEffect(() => {
-    listCategories()
-      .then(setCategories)
-      .catch(() => setCategories([]))
-  }, [])
 
   const update = useCallback(
     (changes, options) => {
@@ -149,8 +137,6 @@ export default function AdminResourceList() {
       access_policy: '',
       file_type: '',
       extraction: '',
-      language: '',
-      category: [],
       page: '',
     })
   }, [update])
@@ -209,8 +195,7 @@ export default function AdminResourceList() {
       setNotice(`استخراج متن فایل «${file.original_name}» دوباره در صف قرار گرفت.`)
       reload()
     } catch (error) {
-      if (error.response?.status === 409) setActionError('این فایل در حال پردازش است.')
-      else setActionError(actionErrorMessage(error))
+      setActionError(actionErrorMessage(error))
     } finally {
       setExtracting(null)
     }
@@ -397,11 +382,11 @@ export default function AdminResourceList() {
 
       <ResourceFilters
         values={filters}
-        categories={categories}
         hasFilters={hasFilters}
         onChange={update}
         onClear={clearFilters}
         showStatus
+        showLanguageCategory={false}
       />
 
       {notice && (

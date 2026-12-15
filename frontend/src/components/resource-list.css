@@ -34,7 +34,7 @@
 }
 
 @media (min-width: 900px) {
-  .toolbar {
+  .toolbar--admin {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }

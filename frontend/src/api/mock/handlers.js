@@ -574,7 +574,15 @@ export async function uploadResourceFile(id, file) {
   return { id: uploaded.id, original_name: name, file_type: type, size: uploaded.size, processing_status: 'ready' }
 }
 
-// POST /resources/{id}/files/{file_id}/extract/ ← 202؛ در حال پردازش ← 409
+const EXTRACTION_STALE_MS = 30 * 60 * 1000
+
+// مثل بک‌اند: processing بدون زمان شروع یا کهنه‌تر از ۳۰ دقیقه کهنه است و دوباره در صف می‌رود.
+function isStaleExtraction(file, now = Date.now()) {
+  const started = Date.parse(file.extraction_started_at ?? '')
+  return !Number.isFinite(started) || started < now - EXTRACTION_STALE_MS
+}
+
+// POST /resources/{id}/files/{file_id}/extract/ ← 202؛ در حال پردازش تازه ← 409
 export async function requestExtraction(resourceId, fileId) {
   await delay()
   const user = currentUser()
@@ -586,7 +594,7 @@ export async function requestExtraction(resourceId, fileId) {
   if (!file) {
     throw apiError(404, { code: 'not_found', message: 'فایل پیدا نشد.' })
   }
-  if ((file.extraction_status ?? 'pending') === 'processing') {
+  if ((file.extraction_status ?? 'pending') === 'processing' && !isStaleExtraction(file)) {
     throw apiError(409, {
       code: 'already_processing',
       message: 'این فایل همین حالا در حال پردازش است.',
