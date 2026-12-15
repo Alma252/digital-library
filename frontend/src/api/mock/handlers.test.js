@@ -983,3 +983,63 @@ describe('mock: تشخیص منبع مشابه و تعارض ویرایش', () =
     }
   })
 })
+
+describe('mock: فهرست منابع پنل', () => {
+  it('includes the mock creator and seeded extraction metadata', async () => {
+    await loginAs('librarian', 'lib12345')
+    try {
+      const { results } = await mock.listPanelResources({ extraction: 'done' })
+      expect(results).toEqual([expect.objectContaining({
+        created_by: { id: 2, username: 'librarian' },
+        file_type: 'epub',
+        files: [expect.objectContaining({ extraction_status: 'done', extracted_at: expect.any(String) })],
+      })])
+    } finally {
+      clearTokens()
+    }
+  })
+
+  it('matches normalized title and authors and applies both file filters to a current version', async () => {
+    expect((await failure(() => mock.listPanelResources())).status).toBe(401)
+    await loginAs('librarian', 'lib12345')
+    const initialResources = [...resources]
+
+    try {
+      const row = {
+        created_at: '2026-12-09T10:00:00Z',
+        updated_at: '2026-12-09T10:00:00Z',
+        id: '00000000-0000-4000-8000-000000000046',
+        title: 'كِتاب‌هاى آزمایش ۱۴۰۳',
+        authors: [{ id: 1, name: 'علي رضايى' }],
+        status: 'archived',
+        access_policy: 'restricted',
+        files: [
+          { id: 1, version_id: 20, uploaded_at: '2026-12-09T12:00:00Z', file_type: 'pdf', extraction_status: 'pending', is_current: false },
+          { id: 3, version_id: 10, uploaded_at: '2026-12-09T11:00:00Z', file_type: 'epub', extraction_status: 'pending', is_current: true },
+          { id: 2, version_id: 15, uploaded_at: '2026-12-09T10:00:00Z', file_type: 'pdf', extraction_status: 'done', is_current: true },
+        ],
+      }
+      const noCurrent = { ...row, id: '00000000-0000-4000-8000-000000000047', files: row.files.slice(0, 1) }
+      resources.push(row, noCurrent, { ...row, id: 'deleted-panel-resource', is_deleted: true })
+      const filters = { search: 'کتابهای 1403 رضا', status: 'archived', access_policy: 'restricted' }
+      const matches = await mock.listPanelResources({ ...filters, file_type: 'pdf', extraction: 'done' })
+      expect(matches).toMatchObject({
+        count: 1,
+        results: [{ id: row.id, file_type: 'epub', files: [{ id: 2, extraction_status: 'done' }, { id: 3 }] }],
+      })
+      // In a timestamp tie, compare version ids rather than file ids or array position.
+      row.files[2].uploaded_at = row.files[1].uploaded_at
+      row.files.reverse()
+      const tied = await mock.listPanelResources({ ...filters, file_type: 'pdf', extraction: 'done' })
+      expect(tied.results[0].file_type).toBe('pdf')
+      expect((await mock.listPanelResources({ ...filters, file_type: 'pdf', extraction: 'pending' })).results).toEqual([])
+      expect((await mock.listPanelResources({ ...filters, extraction: 'no_file' })).results).toMatchObject([
+        { id: noCurrent.id, file_type: null, files: [] },
+      ])
+      expect((await failure(() => mock.listPanelResources({ extraction: 'ready' }))).fieldErrors.extraction).toBeTruthy()
+    } finally {
+      resources.splice(0, resources.length, ...initialResources)
+      clearTokens()
+    }
+  })
+})

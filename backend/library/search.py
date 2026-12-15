@@ -49,7 +49,7 @@ def _year_param(params, key, errors):
     return int(raw)
 
 
-def _search_query(raw, errors):
+def build_search_query(raw, errors):
     if not SEARCH_MIN_LENGTH <= len(raw) <= SEARCH_MAX_LENGTH:
         errors["search"] = [
             f"عبارت جست‌وجو باید بین {SEARCH_MIN_LENGTH} و {SEARCH_MAX_LENGTH} نویسه باشد."
@@ -150,7 +150,7 @@ class ResourceListFilterBackend(BaseFilterBackend):
         query = None
         raw_search = (params.get("search") or "").strip()
         if raw_search:
-            query = _search_query(raw_search, errors)
+            query = build_search_query(raw_search, errors)
 
         in_text = _bool_param(params, "in_text", errors)
         accessible = _bool_param(params, "accessible", errors)

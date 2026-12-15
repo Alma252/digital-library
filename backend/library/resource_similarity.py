@@ -1,35 +1,12 @@
-import unicodedata
-
-from django.db.models import F, Func, TextField, Value
-from django.db.models.functions import Lower
 from rest_framework import serializers
 from rest_framework.exceptions import APIException
 
 from .models import Resource
-from .text_normalize import FA_TRANSLATION, normalize_fa
+from .sql_normalize import PUNCTUATION, WHITESPACE, normalized_expression
+from .text_normalize import normalize_fa
 
-# Match the Python normalization in PostgreSQL so resources created before B8
-# can be compared without changing stored titles or adding a backfill.
-def _comparison_characters():
-    marks, punctuation, whitespace = [], [], []
-    for character in map(chr, range(0x110000)):
-        category = unicodedata.category(character)
-        if category == "Mn":
-            marks.append(character)
-        if category.startswith("P"):
-            punctuation.append(character)
-        if character.isspace():
-            whitespace.append(character)
-    return "".join(marks), "".join(punctuation), "".join(whitespace)
-
-
-_MARKS, _PUNCTUATION, _WHITESPACE = _comparison_characters()
-_SOURCE = "".join(chr(point) for point, replacement in FA_TRANSLATION.items() if replacement is not None)
-_TARGET = "".join(chr(replacement) if isinstance(replacement, int) else replacement
-                  for replacement in FA_TRANSLATION.values() if replacement is not None)
-_REMOVE = "".join(chr(point) for point, replacement in FA_TRANSLATION.items() if replacement is None) + _MARKS
-_TITLE_IGNORED = _WHITESPACE + _PUNCTUATION
-_ISBN_IGNORED = _WHITESPACE + "-"
+TITLE_IGNORED = WHITESPACE + PUNCTUATION
+ISBN_IGNORED = WHITESPACE + "-"
 
 MATCH_LIMIT = 5
 
@@ -59,24 +36,16 @@ class EditConflict(APIException):
         self.extra = {"current_updated_at": serializers.DateTimeField().to_representation(current_updated_at)}
 
 
-def _similarity_expression(field, ignored):
-    normalized = Func(F(field), template="NORMALIZE(%(expressions)s, NFKC)", output_field=TextField())
-    return Lower(Func(
-        normalized, Value(_SOURCE + _REMOVE + ignored), Value(_TARGET),
-        function="TRANSLATE", output_field=TextField(),
-    ))
-
-
 def similar_resources(title="", isbn="", exclude=None):
     resources = Resource.objects.filter(is_deleted=False).order_by("-updated_at", "id")
     if exclude is not None:
         resources = resources.exclude(pk=exclude)
     results = {}
-    for field, value, ignored in (("title", title, _TITLE_IGNORED), ("isbn", isbn, _ISBN_IGNORED)):
+    for field, value, ignored in (("title", title, TITLE_IGNORED), ("isbn", isbn, ISBN_IGNORED)):
         key = normalize_fa(value).translate(str.maketrans("", "", ignored))
         matches = resources.none()
         if key:
-            matches = resources.alias(similarity_key=_similarity_expression(field, ignored)).filter(
+            matches = resources.alias(similarity_key=normalized_expression(field, ignored=ignored)).filter(
                 similarity_key=key
             )
         results[f"{field}_matches"] = [

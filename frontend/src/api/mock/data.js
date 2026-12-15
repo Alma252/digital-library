@@ -55,6 +55,8 @@ function build(index) {
   const [title, categoryIds, authorIds, year, calendar, language, fileType, policy] = base[index % base.length]
   const round = Math.floor(index / base.length)
   const n = index + 1
+  const hasExtractedText = n === 3
+  const { id: creatorId, username } = users.find((user) => user.role === 'librarian')
   const status = n === 9 || n === 18 ? 'draft' : n === 23 ? 'archived' : 'published'
 
   return {
@@ -71,9 +73,15 @@ function build(index) {
     isbn: '',
     status,
     access_policy: policy,
-        files: [
+    created_by: { id: creatorId, username },
+    files: [
       {
         id: n,
+        version_id: n,
+        uploaded_at: '2026-11-20T10:30:00Z',
+        extraction_status: hasExtractedText ? 'done' : 'pending',
+        extraction_error: '',
+        extracted_at: hasExtractedText ? '2026-11-20T10:35:00Z' : null,
         original_name: `book-${n}.${fileType}`,
         file_type: fileType,
         size: 1048576 * (1 + (n % 7)),
@@ -82,8 +90,8 @@ function build(index) {
       },
     ],
     file_type: fileType,
-    // فقط چند منبع متن استخراج‌شده دارند تا جست‌وجوی in_text قابل آزمایش باشد
-    extracted_text: n === 3 ? 'در این فصل نسبت فلسفه‌ی علم و شناخت بررسی می‌شود.' : '',
+    // متن نمونه برای تست جست‌وجوی in_text
+    extracted_text: hasExtractedText ? 'در این فصل نسبت فلسفه‌ی علم و شناخت بررسی می‌شود.' : '',
     created_at: '2026-11-20T10:30:00Z',
     updated_at: '2026-11-20T10:30:00Z',
   }

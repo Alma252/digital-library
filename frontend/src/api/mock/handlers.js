@@ -158,11 +158,17 @@ function toListItem(resource, user) {
 
 function toDetail(resource, user) {
   const permissions = permissionsFor(resource, user)
-  const { file_type: _fileType, ...rest } = resource
+  const { file_type: _fileType, created_by: _creator, files, ...rest } = resource
   return {
     ...rest,
     access_status: statusFromPermissions(permissions),
     permissions,
+    files: (files || []).filter((file) => file.is_current !== false).map((file) => ({
+      ...fileSummary(file),
+      processing_status: file.processing_status,
+      extraction_error: isStaff(user) ? file.extraction_error ?? '' : null,
+      extracted_at: isStaff(user) ? file.extracted_at ?? null : null,
+    })),
   }
 }
 
@@ -417,18 +423,18 @@ const similarityFields = [
   ['isbn', /[\s-]/g, 20, 'منبعی با شابک مشابه وجود دارد.'],
 ]
 
-function similarityKey(value, ignored) {
+function normalizeResourceText(value) {
   return normalizeFa(String(value ?? '').normalize('NFKC')
     .replace(/[أإ]/g, 'ا').replace(/ؤ/g, 'و').replace(/ة/g, 'ه')
-    .replace(/[\p{Mn}ـ\u200c\u200d]/gu, '')).replace(ignored, '')
+    .replace(/[\p{Mn}ـ\u200c\u200d]/gu, ''))
 }
 
 function similarResources(params, exclude) {
   const candidates = resources.filter((resource) => !resource.is_deleted && resource.id !== exclude)
     .sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at) || byId(a, b))
   return Object.fromEntries(similarityFields.map(([field, ignored]) => {
-    const key = similarityKey(params[field], ignored)
-    const matches = key ? candidates.filter((resource) => similarityKey(resource[field], ignored) === key) : []
+    const key = normalizeResourceText(params[field]).replace(ignored, '')
+    const matches = key ? candidates.filter((resource) => normalizeResourceText(resource[field]).replace(ignored, '') === key) : []
     return [`${field}_matches`, matches.slice(0, 5).map(({ id, title, status }) => ({ id, title, status }))]
   }))
 }
@@ -482,6 +488,7 @@ export async function createResource(payload = {}) {
     categories: (payload.category_ids || []).map((id) => categories.find((item) => item.id === id)).filter(Boolean),
     keywords: payload.keywords || '', description: payload.description || '', isbn: payload.isbn || '',
     status: 'draft', access_policy: payload.access_policy || 'public', files: [], file_type: null,
+    created_by: { id: user.id, username: user.username },
     created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
   }
   resources.unshift(resource)
@@ -518,6 +525,8 @@ export async function updateResource(id, payload = {}) {
   touchResource(resource)
   return resourceWriteResponse(resource, user)
 }
+let nextFileVersionId = resources.length + 1
+
 export async function uploadResourceFile(id, file) {
   await delay()
   const user = currentUser()
@@ -544,8 +553,15 @@ export async function uploadResourceFile(id, file) {
   }
 
   // مثل بک‌اند: یک فایل جاری برای هر قالب (نسخه‌ی قبلی در mock نگه داشته نمی‌شود)
+  const previous = resource.files?.find((item) => item.file_type === type)
+  const versionId = nextFileVersionId++
   const uploaded = {
-    id: Date.now(),
+    id: previous?.id ?? versionId,
+    version_id: versionId,
+    uploaded_at: new Date().toISOString(),
+    extraction_status: 'pending',
+    extraction_error: '',
+    extracted_at: null,
     original_name: name,
     file_type: type,
     size: file?.size ?? 0,
@@ -553,7 +569,7 @@ export async function uploadResourceFile(id, file) {
     is_current: true,
   }
   resource.files = [...(resource.files || []).filter((item) => item.file_type !== type), uploaded]
-  resource.file_type = resource.file_type || type
+  resource.file_type = type
   touchResource(resource)
   return { id: uploaded.id, original_name: name, file_type: type, size: uploaded.size, processing_status: 'ready' }
 }
@@ -693,6 +709,80 @@ function paginate(items, params, path) {
     previous: page > 1 ? link(page - 1) : null,
     results: items.slice(start, start + pageSize),
   }
+}
+
+const extractionStatuses = ['pending', 'processing', 'done', 'failed', 'no_text']
+
+function fileSummary(file) {
+  return {
+    id: file.id,
+    original_name: file.original_name,
+    file_type: file.file_type,
+    size: file.size,
+    extraction_status: file.extraction_status ?? 'pending',
+  }
+}
+
+function panelResourceRow(resource, files) {
+  const { id, title, authors, status, access_policy, created_by = null, created_at, updated_at } = resource
+  const newestFirst = [...files].sort((a, b) =>
+    Date.parse(b.uploaded_at) - Date.parse(a.uploaded_at) || b.version_id - a.version_id,
+  )
+  return {
+    id, title, authors, status, access_policy, created_by, created_at, updated_at,
+    file_type: newestFirst[0]?.file_type ?? null,
+    files: newestFirst.sort((a, b) => a.id - b.id).map((file) => ({
+      ...fileSummary(file),
+      extraction_error: file.extraction_error ?? '',
+      extracted_at: file.extracted_at ?? null,
+    })),
+  }
+}
+
+export async function listPanelResources(params = {}) {
+  await delay()
+  requireStaff(currentUser())
+  const { status, access_policy, file_type, extraction } = params
+  const allowed = {
+    status: ['draft', 'published', 'archived'],
+    access_policy: ['public', 'registered', 'subscription', 'restricted', 'confidential'],
+    file_type: ['pdf', 'epub'],
+    extraction: [...extractionStatuses, 'no_file'],
+  }
+  const errors = {}
+  for (const [field, choices] of Object.entries(allowed)) {
+    if (params[field] && !choices.includes(params[field])) errors[field] = ['مقدار فیلتر نامعتبر است.']
+  }
+  const search = String(params.search ?? '').trim()
+  const words = normalizeResourceText(search).match(/[\p{L}\p{N}_]+/gu) || []
+  if (search && (search.length < 2 || search.length > 100)) {
+    errors.search = ['عبارت جست‌وجو باید بین 2 و 100 نویسه باشد.']
+  } else if (search && !words.length) {
+    errors.search = ['عبارت جست‌وجو باید حداقل یک کلمه معتبر داشته باشد.']
+  }
+  if (Object.keys(errors).length) throw validationError(errors)
+
+  const matches = []
+  for (const resource of resources) {
+    if (resource.is_deleted || (status && resource.status !== status) ||
+        (access_policy && resource.access_policy !== access_policy)) continue
+    const files = (resource.files || []).filter((file) => file.is_current !== false)
+    if (extraction === 'no_file') {
+      if (file_type || files.length) continue
+    } else if ((file_type || extraction) && !files.some((file) =>
+      (!file_type || file.file_type === file_type) &&
+      (!extraction || (file.extraction_status ?? 'pending') === extraction)
+    )) continue
+    if (words.length) {
+      const text = normalizeResourceText([resource.title, ...resource.authors.map(({ name }) => name)].join(' '))
+      const tokens = text.match(/[\p{L}\p{N}_]+/gu) || []
+      if (!words.every((word) => tokens.some((token) => token.startsWith(word)))) continue
+    }
+    matches.push(panelResourceRow(resource, files))
+  }
+  matches.sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at) || byId(a, b))
+  const page = paginate(matches, params, '/panel/resources/')
+  return { ...page, total_pages: Math.max(1, page.total_pages) }
 }
 
 const toUser = (user) => ({
