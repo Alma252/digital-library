@@ -69,6 +69,7 @@ export default function ResourceDetail() {
   const [pendingAction, setPendingAction] = useState(null)
   const [lifecycleLoading, setLifecycleLoading] = useState(false)
   const [lifecycleError, setLifecycleError] = useState('')
+  const saveWarnings = Array.isArray(location.state?.warnings) ? location.state.warnings : []
 
   // «بازگشت» به همان فهرست با همان جست‌وجو، صفحه و فیلترها
   const backLink = (
@@ -301,6 +302,16 @@ export default function ResourceDetail() {
   return (
     <article aria-busy={status === 'loading'}>
       {status !== 'error' && backLink}
+      {saveWarnings.length > 0 && status !== 'error' && (
+        <div className="form-warning" role="status">
+          <p className="form-warning__title">هشدار منبع مشابه</p>
+          <ul className="form-warning__list">
+            {saveWarnings.map((warning) => (
+              <li key={warning.code}>{warning.message}</li>
+            ))}
+          </ul>
+        </div>
+      )}
       {content}
     </article>
   )

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 
 const api = vi.hoisted(() => ({
   createResource: vi.fn(),
@@ -10,6 +10,7 @@ const api = vi.hoisted(() => ({
   listAuthors: vi.fn(),
   listCategories: vi.fn(),
   uploadResourceFile: vi.fn(),
+  listSimilarResources: vi.fn(),
 }))
 
 vi.mock('../api/resources.js', () => api)
@@ -39,13 +40,24 @@ const existingResource = {
   files: [],
 }
 
+function DetailStub() {
+  const location = useLocation()
+  const warnings = location.state?.warnings || []
+  return (
+    <div>
+      <p>صفحه جزئیات</p>
+      {warnings.map((warning) => <p key={warning.code}>{warning.message}</p>)}
+    </div>
+  )
+}
+
 function renderForm(path) {
   return render(
     <MemoryRouter initialEntries={[path]}>
       <Routes>
         <Route path="/resources/new" element={<ResourceForm />} />
         <Route path="/resources/:id/edit" element={<ResourceForm />} />
-        <Route path="/resources/:id" element={<p>صفحه جزئیات</p>} />
+        <Route path="/resources/:id" element={<DetailStub />} />
       </Routes>
     </MemoryRouter>,
   )
@@ -60,6 +72,7 @@ describe('ResourceForm file validation', () => {
     api.createResource.mockResolvedValue({ id: '456' })
     api.updateResource.mockResolvedValue({ id: '123' })
     api.uploadResourceFile.mockResolvedValue({})
+    api.listSimilarResources.mockResolvedValue({ title_matches: [], isbn_matches: [] })
   })
 
   it('reloads a conflicted resource and preserves the draft and file', async () => {
@@ -170,6 +183,7 @@ describe('ResourceForm valid file selection', () => {
     api.createResource.mockResolvedValue({ id: '456' })
     api.updateResource.mockResolvedValue({ id: '123' })
     api.uploadResourceFile.mockResolvedValue({})
+    api.listSimilarResources.mockResolvedValue({ title_matches: [], isbn_matches: [] })
   })
 
   it('clears the invalid file error and uploads a valid PDF', async () => {
@@ -221,6 +235,7 @@ describe('ResourceForm file picker cancellation', () => {
     api.createResource.mockResolvedValue({ id: '456' })
     api.updateResource.mockResolvedValue({ id: '123' })
     api.uploadResourceFile.mockResolvedValue({})
+    api.listSimilarResources.mockResolvedValue({ title_matches: [], isbn_matches: [] })
   })
 
   it('clears an invalid file error when the picker is canceled', async () => {
@@ -279,5 +294,73 @@ describe('ResourceForm file picker cancellation', () => {
     await waitFor(() => {
       expect(api.uploadResourceFile).toHaveBeenCalledWith('456', validFile)
     })
+  })
+})
+
+describe('ResourceForm similar warning (F9)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    api.listAuthors.mockResolvedValue([])
+    api.listCategories.mockResolvedValue([])
+    api.getResource.mockResolvedValue(existingResource)
+    api.createResource.mockResolvedValue({ id: '456' })
+    api.updateResource.mockResolvedValue({ id: '123' })
+    api.uploadResourceFile.mockResolvedValue({})
+    api.listSimilarResources.mockResolvedValue({ title_matches: [], isbn_matches: [] })
+  })
+
+  it('shows a similar title warning and still allows saving', async () => {
+    api.listSimilarResources.mockResolvedValue({
+      title_matches: [{ id: '999', title: 'کتاب مشابه', status: 'published' }],
+      isbn_matches: [],
+    })
+    const user = userEvent.setup()
+    renderForm('/resources/new')
+
+    await screen.findByRole('heading', { name: 'ثبت منبع جدید' })
+    await user.type(screen.getByLabelText('عنوان *'), 'کتاب')
+
+    expect(await screen.findByText('منبعی با عنوان مشابه وجود دارد.')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'کتاب مشابه' })).toHaveAttribute('href', '/resources/999')
+    expect(api.listSimilarResources).toHaveBeenLastCalledWith({ title: 'کتاب', isbn: '' })
+    expect(screen.getByText('این هشدار مانع ذخیره نیست.')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'ثبت منبع' }))
+    await waitFor(() => expect(api.createResource).toHaveBeenCalledOnce())
+  })
+
+  it('checks similar ISBN in edit mode and excludes the current resource', async () => {
+    api.listSimilarResources.mockResolvedValue({
+      title_matches: [],
+      isbn_matches: [{ id: '888', title: 'کتاب با شابک مشابه', status: 'draft' }],
+    })
+    const user = userEvent.setup()
+    renderForm('/resources/123/edit')
+
+    await screen.findByRole('heading', { name: 'ویرایش منبع' })
+    await user.type(screen.getByLabelText('شابک (ISBN)'), '978-123')
+
+    expect(await screen.findByText('منبعی با شابک مشابه وجود دارد.')).toBeInTheDocument()
+    await waitFor(() => expect(api.listSimilarResources).toHaveBeenLastCalledWith({
+      title: 'منبع آزمایشی',
+      isbn: '978-123',
+      exclude: '123',
+    }))
+  })
+
+  it('shows warnings returned by the save response on the detail page', async () => {
+    api.createResource.mockResolvedValue({
+      id: '456',
+      warnings: [{ code: 'similar_title', message: 'منبعی با عنوان مشابه وجود دارد.', resource_ids: ['999'] }],
+    })
+    const user = userEvent.setup()
+    renderForm('/resources/new')
+
+    await screen.findByRole('heading', { name: 'ثبت منبع جدید' })
+    await user.type(screen.getByLabelText('عنوان *'), 'منبع آزمایشی')
+    await user.click(screen.getByRole('button', { name: 'ثبت منبع' }))
+
+    expect(await screen.findByText('صفحه جزئیات')).toBeInTheDocument()
+    expect(screen.getByText('منبعی با عنوان مشابه وجود دارد.')).toBeInTheDocument()
   })
 })
