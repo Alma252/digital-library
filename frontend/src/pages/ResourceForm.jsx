@@ -78,6 +78,7 @@ export default function ResourceForm() {
   const [fileInvalid, setFileInvalid] = useState(false)
   const [currentFiles, setCurrentFiles] = useState([])
   const [similar, setSimilar] = useState(EMPTY_SIMILAR)
+  const [similarFailed, setSimilarFailed] = useState(false)
   const [savedWarnings, setSavedWarnings] = useState(
     Array.isArray(location.state?.warnings) ? location.state.warnings : [],
   )
@@ -117,8 +118,16 @@ export default function ResourceForm() {
       const params = { title, isbn }
       if (editing) params.exclude = id
       listSimilarResources(params)
-        .then((data) => { if (active) setSimilar(data || EMPTY_SIMILAR) })
-        .catch(() => { if (active) setSimilar(EMPTY_SIMILAR) })
+        .then((data) => {
+          if (!active) return
+          setSimilar(data || EMPTY_SIMILAR)
+          setSimilarFailed(false)
+        })
+        .catch(() => {
+          if (!active) return
+          setSimilar(EMPTY_SIMILAR)
+          setSimilarFailed(true)
+        })
     }, 350)
     return () => { active = false; clearTimeout(timer) }
   }, [allowed, editing, id, values.title, values.isbn])
@@ -151,7 +160,10 @@ export default function ResourceForm() {
       setSavedWarnings([])
       const nextTitle = name === 'title' ? value.trim() : values.title.trim()
       const nextIsbn = name === 'isbn' ? value.trim() : values.isbn.trim()
-      if (!nextTitle && !nextIsbn) setSimilar(EMPTY_SIMILAR)
+      if (!nextTitle && !nextIsbn) {
+        setSimilar(EMPTY_SIMILAR)
+        setSimilarFailed(false)
+      }
     }
   }
 
@@ -326,7 +338,7 @@ export default function ResourceForm() {
                 <ul className="form-warning__list">
                   {item.matches.map((match) => (
                     <li key={match.id}>
-                      <Link to={`/resources/${match.id}`} target="_blank" rel="noreferrer">{match.title}</Link>
+                      <Link to={`/resources/${match.id}`}>{match.title}</Link>
                       {match.status && ` (${label(STATUS_LABELS, match.status)})`}
                     </li>
                   ))}
@@ -336,6 +348,9 @@ export default function ResourceForm() {
           ))}
           <p className="form-warning__hint">این هشدار مانع ذخیره نیست.</p>
         </div>
+      )}
+      {similarFailed && (
+        <p className="field__hint" role="status">بررسی مشابه ممکن نشد.</p>
       )}
       {needsReload && (
         <button type="button" className="btn" onClick={reloadResource} disabled={reloading}>

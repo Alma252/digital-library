@@ -363,4 +363,43 @@ describe('ResourceForm similar warning (F9)', () => {
     expect(await screen.findByText('صفحه جزئیات')).toBeInTheDocument()
     expect(screen.getByText('منبعی با عنوان مشابه وجود دارد.')).toBeInTheDocument()
   })
+
+  it('shows warnings returned by an edit save response on the detail page', async () => {
+    api.updateResource.mockResolvedValue({
+      id: '123',
+      updated_at: '2026-12-09T11:00:00Z',
+      warnings: [{ code: 'similar_isbn', message: 'منبعی با شابک مشابه وجود دارد.', resource_ids: ['888'] }],
+    })
+    const user = userEvent.setup()
+    renderForm('/resources/123/edit')
+
+    await screen.findByRole('heading', { name: 'ویرایش منبع' })
+    await user.type(screen.getByLabelText('شابک (ISBN)'), '978-123')
+    await user.click(screen.getByRole('button', { name: 'ذخیره تغییرات' }))
+
+    expect(await screen.findByText('صفحه جزئیات')).toBeInTheDocument()
+    expect(screen.getByText('منبعی با شابک مشابه وجود دارد.')).toBeInTheDocument()
+  })
+
+  it('sends no similar request when title and ISBN are empty', async () => {
+    const user = userEvent.setup()
+    renderForm('/resources/new')
+
+    await screen.findByRole('heading', { name: 'ثبت منبع جدید' })
+    await user.type(screen.getByLabelText('عنوان *'), 'کتاب')
+    await user.clear(screen.getByLabelText('عنوان *'))
+    await new Promise((resolve) => setTimeout(resolve, 450))
+    expect(api.listSimilarResources).not.toHaveBeenCalled()
+  })
+
+  it('tells the user when the similar check fails', async () => {
+    api.listSimilarResources.mockRejectedValue(new Error('network'))
+    const user = userEvent.setup()
+    renderForm('/resources/new')
+
+    await screen.findByRole('heading', { name: 'ثبت منبع جدید' })
+    await user.type(screen.getByLabelText('عنوان *'), 'کتاب')
+
+    expect(await screen.findByText('بررسی مشابه ممکن نشد.')).toBeInTheDocument()
+  })
 })

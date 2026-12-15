@@ -69,7 +69,20 @@ export default function ResourceDetail() {
   const [pendingAction, setPendingAction] = useState(null)
   const [lifecycleLoading, setLifecycleLoading] = useState(false)
   const [lifecycleError, setLifecycleError] = useState('')
-  const saveWarnings = Array.isArray(location.state?.warnings) ? location.state.warnings : []
+  const [saveWarnings, setSaveWarnings] = useState(
+    Array.isArray(location.state?.warnings) ? location.state.warnings : [],
+  )
+
+  function dismissWarnings() {
+    setSaveWarnings([])
+    if (!location.state?.warnings) return
+    const nextState = { ...location.state }
+    delete nextState.warnings
+    navigate(location.pathname, {
+      replace: true,
+      state: Object.keys(nextState).length ? nextState : undefined,
+    })
+  }
 
   // «بازگشت» به همان فهرست با همان جست‌وجو، صفحه و فیلترها
   const backLink = (
@@ -95,6 +108,7 @@ export default function ResourceDetail() {
         return
       }
 
+      dismissWarnings()
       setPendingAction(null)
       reload()
     } catch (error) {
@@ -304,7 +318,12 @@ export default function ResourceDetail() {
       {status !== 'error' && backLink}
       {saveWarnings.length > 0 && status !== 'error' && (
         <div className="form-warning" role="status">
-          <p className="form-warning__title">هشدار منبع مشابه</p>
+          <div className="form-warning__header">
+            <p className="form-warning__title">هشدار منبع مشابه</p>
+            <button type="button" className="form-warning__dismiss" onClick={dismissWarnings}>
+              بستن
+            </button>
+          </div>
           <ul className="form-warning__list">
             {saveWarnings.map((warning) => (
               <li key={warning.code}>{warning.message}</li>
