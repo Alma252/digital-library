@@ -36,6 +36,11 @@ export const uploadResourceFile = (id, file) => {
   return data(client.post(`/resources/${id}/files/`, body))
 }
 
+export const requestExtraction = (id, fileId) =>
+  USE_MOCK
+    ? mock.requestExtraction(id, fileId)
+    : data(client.post(`/resources/${id}/files/${fileId}/extract/`))
+
 export const publishResource = (id) =>
   USE_MOCK ? mock.publishResource(id) : data(client.post(`/resources/${id}/publish/`))
 

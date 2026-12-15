@@ -1,7 +1,7 @@
 import { Link, Outlet } from 'react-router-dom'
 import { useAuth } from '../context/useAuth.js'
 import useTheme from '../hooks/useTheme.js'
-import { roleLabel } from '../utils/roles.js'
+import { canManage, roleLabel } from '../utils/roles.js'
 import './layout.css'
 
 const THEME_LABELS = { light: 'روشن', dark: 'تاریک' }
@@ -24,6 +24,7 @@ export default function Layout() {
           {user ? (
             <>
               <Link to="/dashboard">داشبورد</Link>
+              {canManage(user) && <Link to="/panel/resources">پنل مدیریت</Link>}
               <span className="header__user">
                 {user.username} · {roleLabel(user)}
               </span>

@@ -7,7 +7,7 @@ import { parseApiError } from '../utils/errors.js'
  * status: 'loading' | 'success' | 'error'
  * هنگام بارگذاری دوباره (تغییر صفحه یا فیلتر) نتیجه قبلی در data نگه داشته می‌شود تا صفحه نپرد.
  */
-export default function useResourceList(params) {
+export default function useResourceList(params, fetcher = listResources) {
   const key = JSON.stringify(params)
   const [attempt, setAttempt] = useState(0)
   const [result, setResult] = useState({ requestId: null, data: null, error: null })
@@ -17,7 +17,7 @@ export default function useResourceList(params) {
   useEffect(() => {
     let ignore = false // پاسخ درخواست قدیمی نباید روی درخواست تازه‌تر بنشیند
 
-    listResources(JSON.parse(key))
+    fetcher(JSON.parse(key))
       .then((data) => {
         if (!ignore) setResult({ requestId, data, error: null })
       })
@@ -28,7 +28,7 @@ export default function useResourceList(params) {
     return () => {
       ignore = true
     }
-  }, [key, requestId])
+  }, [key, requestId, fetcher])
 
   // اگر نتیجه برای درخواست فعلی نیست، هنوز در حال بارگذاری هستیم
   const settled = result.requestId === requestId
