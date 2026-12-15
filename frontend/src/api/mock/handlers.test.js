@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { parseApiError } from '../../utils/errors.js'
 import { clearTokens, setTokens } from '../tokens.js'
 import * as mock from './handlers.js'
-import { resources } from './data.js'
+import { resources, subscriptions, users } from './data.js'
 
 const failure = async (run) => {
   try {
@@ -136,14 +136,32 @@ describe('mock: وضعیت دسترسی (SRCH-12، ACL)', () => {
     expect(status('confidential')).toEqual(new Set())
   })
 
-  it('کاربر واردشده: registered ← full و subscription ← none (طرح اشتراک در mock نیست)', async () => {
+  it('کاربر واردشده: registered ← full، subscription ← none و restricted با grant ← partial', async () => {
     await loginAs('user', 'user1234')
     const { results } = await mock.listResources({ page_size: 50 })
     const status = (policy) => new Set(results.filter((item) => item.access_policy === policy).map((item) => item.access_status))
     expect(status('registered')).toEqual(new Set(['full']))
     expect(status('subscription')).toEqual(new Set(['none']))
-    expect(status('restricted')).toEqual(new Set())
+    expect(status('restricted')).toEqual(new Set(['partial']))
     expect(status('confidential')).toEqual(new Set())
+    clearTokens()
+  })
+
+  it('subscriber_demo: منبع اشتراکی full و منبع محرمانه با view_info دیده می‌شود ولی none', async () => {
+    await loginAs('subscriber_demo', 'demo1234')
+    const { results } = await mock.listResources({ page_size: 50 })
+    const find = (id) => results.find((item) => item.id === id)
+    expect(find('00000000-0000-4000-8000-000000000007')).toMatchObject({ access_status: 'full' })
+    expect(find('00000000-0000-4000-8000-000000000012')).toMatchObject({ access_status: 'none' })
+    clearTokens()
+  })
+
+  it('فیلتر accessible فقط منابعی را نگه می‌دارد که read یا download دارند', async () => {
+    await loginAs('subscriber_demo', 'demo1234')
+    const { results } = await mock.listResources({ page_size: 50, accessible: 'true' })
+    const ids = results.map((item) => item.id)
+    expect(ids).toContain('00000000-0000-4000-8000-000000000007')
+    expect(ids).not.toContain('00000000-0000-4000-8000-000000000012')
     clearTokens()
   })
 
@@ -159,7 +177,7 @@ describe('mock: جزئیات منبع', () => {
   it('شکل پاسخ شامل permissions، files و categories است', async () => {
     const { results } = await mock.listResources({})
     const detail = await mock.getResource(results[0].id)
-    expect(detail.permissions).toEqual({ preview: true, read: true, download: true })
+    expect(detail.permissions).toEqual({ preview: false, read: true, download: true })
     expect(detail.files[0]).toMatchObject({ processing_status: 'ready' })
     expect(Array.isArray(detail.categories)).toBe(true)
     expect(detail).not.toHaveProperty('category')
@@ -173,9 +191,16 @@ describe('mock: جزئیات منبع', () => {
     expect((await failure(() => mock.getResource('nope'))).status).toBe(404)
   })
 
-  it('منبع restricted/confidential برای کاربر عادی 404 است', async () => {
+  it('restricted با grant فقط read دیده می‌شود ولی دانلود ندارد', async () => {
     await loginAs('user', 'user1234')
-    expect((await failure(() => mock.getResource('00000000-0000-4000-8000-000000000010'))).status).toBe(404)
+    const detail = await mock.getResource('00000000-0000-4000-8000-000000000010')
+    expect(detail.access_status).toBe('partial')
+    expect(detail.permissions).toEqual({ preview: false, read: true, download: false })
+    clearTokens()
+  })
+
+  it('confidential بدون grant معتبر برای کاربر عادی 404 است', async () => {
+    await loginAs('user', 'user1234')
     expect((await failure(() => mock.getResource('00000000-0000-4000-8000-000000000012'))).status).toBe(404)
     clearTokens()
   })
@@ -186,6 +211,10 @@ describe('mock: جزئیات منبع', () => {
     expect(detail.access_status).toBe('none')
     expect(detail.permissions).toEqual({ preview: false, read: false, download: false })
     clearTokens()
+  })
+
+  it('منبع subscription برای مهمان 404 است', async () => {
+    expect((await failure(() => mock.getResource('00000000-0000-4000-8000-000000000007'))).status).toBe(404)
   })
 })
 
@@ -393,7 +422,7 @@ describe('mock: مجوز اختصاصی (بخش ۲ قرارداد ۲.۰)', () =>
     await loginAs('admin', 'admin1234')
     const data = await mock.listGrants({})
 
-    expect(data).toMatchObject({ count: 4, page: 1, page_size: 10, total_pages: 1 })
+    expect(data).toMatchObject({ count: 9, page: 1, page_size: 10, total_pages: 1 })
     expect(Object.keys(data.results[0]).sort()).toEqual(
       ['created_at', 'granted_by', 'grantee', 'id', 'operation', 'revoked_at', 'state', 'target', 'valid_from', 'valid_until'].sort(),
     )
@@ -518,6 +547,385 @@ describe('mock: فهرست کاربران (بخش ۳ قرارداد ۲.۰)', () 
     )
     clearTokens()
   })
+
+  it('ترتیب مثل بک‌اند است: -date_joined و بعد -id', async () => {
+    await loginAs('admin', 'admin1234')
+    const data = await mock.listUsers({ page_size: 50 })
+    const dates = data.results.map((item) => item.date_joined)
+    const defined = dates.filter(Boolean)
+    expect(defined).toEqual([...defined].sort().reverse())
+    // کاربر بدون تاریخ عضویت آخر می‌آید
+    const firstNull = dates.indexOf(null)
+    if (firstNull !== -1) expect(dates.slice(firstNull).every((value) => value === null)).toBe(true)
+    const ids = data.results.map((item) => item.id)
+    for (let i = 1; i < ids.length; i += 1) {
+      if (dates[i] && dates[i] === dates[i - 1]) expect(ids[i]).toBeLessThan(ids[i - 1])
+    }
+    // قدیمی‌ترین عضو آخر می‌آید (حساب superuser)، پیش از کاربرهای بدون تاریخ
+    expect(data.results.map((item) => item.username)).toContain('superadmin')
+    clearTokens()
+  })
+
+  it('فیلتر role و is_active نامعتبر ← ۴۰۰ زیر همان کلید', async () => {
+    await loginAs('admin', 'admin1234')
+    const role = await failure(() => mock.listUsers({ role: 'boss' }))
+    expect(role.status).toBe(400)
+    expect(role.fieldErrors.role).toBeTruthy()
+
+    const active = await failure(() => mock.listUsers({ is_active: 'maybe' }))
+    expect(active.status).toBe(400)
+    expect(active.fieldErrors.is_active).toBeTruthy()
+    clearTokens()
+  })
+})
+
+describe('mock: ساخت و تغییر کاربر (بخش ۳ قرارداد ۲.۰)', () => {
+  it('ساخت: ۲۰۱ با فیلدهای قرارداد و بدون رمز', async () => {
+    await loginAs('admin', 'admin1234')
+    const created = await mock.createUser({
+      username: 'cataloger',
+      email: 'cataloger@example.com',
+      password: 'catalog123',
+      role: 'librarian',
+    })
+    expect(created).toMatchObject({ username: 'cataloger', role: 'librarian', is_active: true })
+    expect(Object.keys(created).sort()).toEqual(
+      ['date_joined', 'email', 'id', 'is_active', 'last_login', 'role', 'username'].sort(),
+    )
+    expect(created).not.toHaveProperty('password')
+    clearTokens()
+  })
+
+  it('ساخت مدیر و ورودی نامعتبر ← ۴۰۰', async () => {
+    await loginAs('admin', 'admin1234')
+    const asAdmin = await failure(() =>
+      mock.createUser({ username: 'boss', email: 'boss@example.com', password: 'password12', role: 'admin' }),
+    )
+    expect(asAdmin.status).toBe(400)
+    expect(asAdmin.fieldErrors.role).toBeTruthy()
+
+    const duplicate = await failure(() =>
+      mock.createUser({ username: 'librarian', email: 'other@example.com', password: 'password12', role: 'user' }),
+    )
+    expect(duplicate.fieldErrors.username).toBeTruthy()
+    clearTokens()
+  })
+
+  it('تغییر حساب خود مدیر و حساب superuser ← ۴۰۰', async () => {
+    await loginAs('admin', 'admin1234')
+
+    const self = await failure(() => mock.updateUser(1, { is_active: false }))
+    expect(self.status).toBe(400)
+    expect(self.formErrors.join(' ')).toContain('حساب خودش')
+
+    // شناسه‌ی ثابت نه: داده‌های نمونه عوض می‌شوند؛ حساب را با نام کاربری پیدا می‌کنیم
+    const superuserId = users.find((item) => item.username === 'superadmin').id
+    const superuser = await failure(() => mock.updateUser(superuserId, { role: 'librarian' }))
+    expect(superuser.status).toBe(400)
+    expect(superuser.formErrors.join(' ')).toContain('مدیر ارشد')
+    clearTokens()
+  })
+
+  it('تغییر نقش و غیرفعال/فعال‌کردن: ۲۰۰ با همان شکل پاسخ', async () => {
+    await loginAs('admin', 'admin1234')
+
+    const demoted = await mock.updateUser(2, { role: 'user' })
+    expect(demoted).toMatchObject({ id: 2, role: 'user', is_active: true })
+
+    const inactive = await mock.updateUser(2, { is_active: false })
+    expect(inactive.is_active).toBe(false)
+
+    const listed = await mock.listUsers({ is_active: 'false' })
+    expect(listed.results.map((item) => item.username)).toContain('librarian')
+
+    const active = await mock.updateUser(2, { role: 'librarian', is_active: true })
+    expect(active).toMatchObject({ role: 'librarian', is_active: true })
+    clearTokens()
+  })
+
+  it('is_active متنی مثل DRF خوانده می‌شود و مقدار نامعتبر ۴۰۰ زیر is_active می‌دهد', async () => {
+    await loginAs('admin', 'admin1234')
+
+    const byString = await mock.updateUser(3, { is_active: 'false' })
+    expect(byString.is_active).toBe(false)
+    const back = await mock.updateUser(3, { is_active: 'true' })
+    expect(back.is_active).toBe(true)
+
+    const invalid = await failure(() => mock.updateUser(3, { is_active: 'maybe' }))
+    expect(invalid.status).toBe(400)
+    expect(invalid.fieldErrors.is_active).toBeTruthy()
+    clearTokens()
+  })
+
+  it('قواعد نام کاربری و ایمیل مثل بک‌اند: طول، نویسه‌های مجاز و iexact', async () => {
+    await loginAs('admin', 'admin1234')
+
+    const short = await failure(() =>
+      mock.createUser({ username: 'ab', email: 'ab@example.com', password: 'password12', role: 'user' }),
+    )
+    expect(short.fieldErrors.username).toBeTruthy()
+
+    const badChars = await failure(() =>
+      mock.createUser({ username: 'bad name', email: 'bad@example.com', password: 'password12', role: 'user' }),
+    )
+    expect(badChars.fieldErrors.username).toBeTruthy()
+
+    const upperEmail = await failure(() =>
+      mock.createUser({ username: 'fresh1', email: 'ADMIN@EXAMPLE.COM', password: 'password12', role: 'user' }),
+    )
+    expect(upperEmail.fieldErrors.email).toBe('این ایمیل قبلاً ثبت شده است.')
+
+    const pacman = await mock.createUser({
+      username: 'کاربر.تازه', email: 'taze@example.com', password: 'catalog123', role: 'user',
+    })
+    expect(pacman.username).toBe('کاربر.تازه')
+    clearTokens()
+  })
+
+  it('رمز با قواعد validate_password بک‌اند بررسی می‌شود و پیام انگلیسی است', async () => {
+    await loginAs('admin', 'admin1234')
+
+    const short = await failure(() =>
+      mock.createUser({ username: 'shortpw', email: 'shortpw@example.com', password: 'abc123', role: 'user' }),
+    )
+    expect(short.fieldErrors.password).toBe(
+      'This password is too short. It must contain at least 8 characters.',
+    )
+
+    // رمز تمام‌عددى که در فهرست رایج جنگو نیست
+    const numeric = await failure(() =>
+      mock.createUser({ username: 'numpw', email: 'numpw@example.com', password: '84213755', role: 'user' }),
+    )
+    expect(numeric.fieldErrors.password).toBe('This password is entirely numeric.')
+
+    const common = await failure(() =>
+      mock.createUser({ username: 'commonpw', email: 'commonpw@example.com', password: 'password12', role: 'user' }),
+    )
+    expect(common.fieldErrors.password).toBe('This password is too common.')
+
+    const strong = await mock.createUser({
+      username: 'strongpw', email: 'strongpw@example.com', password: 'catalog123', role: 'user',
+    })
+    expect(strong.username).toBe('strongpw')
+    clearTokens()
+  })
+
+  it('بدنه‌ی خالی پیام بک‌اند را می‌دهد', async () => {
+    await loginAs('admin', 'admin1234')
+    const empty = await failure(() => mock.updateUser(2, {}))
+    expect(empty.status).toBe(400)
+    expect(empty.formErrors.join(' ')).toContain('حداقل یکی از role یا is_active')
+    clearTokens()
+  })
+
+  it('کاربر ناموجود ← ۴۰۴ و کتابدار ۴۰۳', async () => {
+    await loginAs('admin', 'admin1234')
+    expect((await failure(() => mock.updateUser(9999, { role: 'user' }))).status).toBe(404)
+    clearTokens()
+
+    await loginAs('librarian', 'lib12345')
+    expect((await failure(() => mock.createUser({ username: 'x', email: 'x@example.com', password: 'password12', role: 'user' }))).status).toBe(403)
+    clearTokens()
+  })
+})
+
+describe('mock: شبیه‌سازی مجوز و اشتراک برای access_status', () => {
+  const subscriptionId = '00000000-0000-4000-8000-000000000007'
+  const confidentialId = '00000000-0000-4000-8000-000000000012'
+
+  it('subscriber_demo با اشتراک فعال پوشش‌دهنده: full', async () => {
+    await loginAs('subscriber_demo', 'demo1234')
+    const detail = await mock.getResource(subscriptionId)
+    expect(detail.access_status).toBe('full')
+    expect(detail.permissions).toEqual({ preview: false, read: true, download: true })
+    clearTokens()
+  })
+
+  it('subscriber_demo با grant فقط view_info: دیده می‌شود ولی none', async () => {
+    await loginAs('subscriber_demo', 'demo1234')
+    const detail = await mock.getResource(confidentialId)
+    expect(detail.access_status).toBe('none')
+    expect(detail.permissions).toEqual({ preview: false, read: false, download: false })
+    clearTokens()
+  })
+
+  it('restricted_demo با grant فقط read: partial', async () => {
+    await loginAs('restricted_demo', 'demo1234')
+    const detail = await mock.getResource(confidentialId)
+    expect(detail.access_status).toBe('partial')
+    expect(detail.permissions).toEqual({ preview: false, read: true, download: false })
+    clearTokens()
+  })
+
+  it('restricted_demo بدون اشتراک پوشش‌دهنده: subscription دیده می‌شود ولی none', async () => {
+    await loginAs('restricted_demo', 'demo1234')
+    const detail = await mock.getResource(subscriptionId)
+    expect(detail.access_status).toBe('none')
+    expect(detail.permissions).toEqual({ preview: false, read: false, download: false })
+    clearTokens()
+  })
+
+  it('restricted_demo با دو grant جدا read و download روی یک منبع محرمانه: full', async () => {
+    await loginAs('restricted_demo', 'demo1234')
+    const detail = await mock.getResource('00000000-0000-4000-8000-000000000025')
+    expect(detail.access_status).toBe('full')
+    expect(detail.permissions).toEqual({ preview: false, read: true, download: true })
+    clearTokens()
+  })
+
+  it('اشتراک فعال، منبع محرمانه بدون grant را باز نمی‌کند: 404', async () => {
+    await loginAs('subscriber_demo', 'demo1234')
+    expect((await failure(() => mock.getResource('00000000-0000-4000-8000-000000000025'))).status).toBe(404)
+    clearTokens()
+  })
+
+  it('مجوز گروهی روی یک دسته، منبع restricted همان دسته را برای عضو گروه باز می‌کند', async () => {
+    // subscriber_demo عضو گروه «پژوهشگران» (id 1) است و مجوز ۴ برای همین گروه روی دسته ۴ (فلسفه) است
+    await loginAs('subscriber_demo', 'demo1234')
+    const detail = await mock.getResource('00000000-0000-4000-8000-000000000010')
+    expect(detail.access_status).toBe('partial')
+    expect(detail.permissions).toEqual({ preview: false, read: true, download: false })
+    clearTokens()
+
+    // کاربری که عضو آن گروه نیست، همان منبع را نمی‌بیند
+    await loginAs('restricted_demo', 'demo1234')
+    expect((await failure(() => mock.getResource('00000000-0000-4000-8000-000000000010'))).status).toBe(404)
+    clearTokens()
+  })
+
+  it('مرز انقضا: اشتراکی که پایانش دقیقاً «الان» است دیگر پوشش نمی‌دهد', async () => {
+    const now = new Date().toISOString()
+    const expired = {
+      id: 999,
+      user_id: 5,
+      plan_id: 3,
+      status: 'active',
+      start_date: new Date(Date.now() - 10 * 24 * 60 * 60 * 1000).toISOString(),
+      end_date: now,
+    }
+    subscriptions.push(expired)
+    try {
+      await loginAs('restricted_demo', 'demo1234')
+      // منبع اشتراکی دیده می‌شود ولی چون اشتراک پوشش‌دهنده منقضی است، دسترسی none می‌شود
+      const detail = await mock.getResource('00000000-0000-4000-8000-000000000007')
+      expect(detail.access_status).toBe('none')
+      expect(detail.permissions).toEqual({ preview: false, read: false, download: false })
+    } finally {
+      subscriptions.splice(subscriptions.indexOf(expired), 1)
+      clearTokens()
+    }
+  })
+})
+
+describe('mock: سابقه عملیات (بخش ۴ قرارداد ۲.۰)', () => {
+  it('فقط مدیر: مهمان ۴۰۱ و کتابدار ۴۰۳', async () => {
+    expect((await failure(() => mock.listActivity({}))).status).toBe(401)
+    await loginAs('librarian', 'lib12345')
+    expect((await failure(() => mock.listActivity({}))).status).toBe(403)
+    clearTokens()
+  })
+
+  it('شکل پاسخ و ترتیب تازه‌ترین اول است؛ actor خالی null می‌ماند', async () => {
+    await loginAs('admin', 'admin1234')
+    const data = await mock.listActivity({ page_size: 50 })
+
+    expect(Object.keys(data.results[0]).sort()).toEqual(
+      ['action', 'actor', 'created_at', 'id', 'note', 'result', 'target_id', 'target_type'].sort(),
+    )
+    expect(data.results[0].created_at).toBe('2026-12-13T09:20:00Z')
+    expect(data.results[0].actor).toMatchObject({ id: 1, username: 'admin' })
+
+    const times = data.results.map((item) => item.created_at)
+    expect(times).toEqual([...times].sort().reverse())
+
+    const system = data.results.find((item) => item.action === 'file.extract')
+    expect(system.actor).toBeNull()
+    clearTokens()
+  })
+
+  it('action نام کامل یا پیشوند با نقطه را می‌پذیرد', async () => {
+    await loginAs('admin', 'admin1234')
+    expect((await mock.listActivity({ action: 'resource.publish' })).count).toBe(2)
+    expect((await mock.listActivity({ action: 'resource.' })).count).toBe(5)
+    // پیشوند بدون نقطه، نام کامل حساب می‌شود
+    expect((await mock.listActivity({ action: 'resource' })).count).toBe(0)
+    clearTokens()
+  })
+
+  it('فیلتر actor، result و بازه‌ی from/to (هر دو شامل)', async () => {
+    await loginAs('admin', 'admin1234')
+
+    expect((await mock.listActivity({ result: 'failure' })).count).toBe(2)
+    expect((await mock.listActivity({ actor: '2' })).count).toBe(3)
+
+    const day = await mock.listActivity({ from: '2026-12-12', to: '2026-12-12' })
+    expect(day.count).toBe(4)
+    expect(day.results.every((item) => item.created_at.startsWith('2026-12-12'))).toBe(true)
+
+    const untilOnly = await mock.listActivity({ to: '2026-12-07' })
+    expect(untilOnly.count).toBe(3)
+    expect(
+      untilOnly.results.every((item) => new Date(item.created_at) <= new Date('2026-12-07T23:59:59.999Z')),
+    ).toBe(true)
+    clearTokens()
+  })
+
+  it('بازه‌ی برعکس و مقدار نامعتبر ۴۰۰ زیر همان کلید می‌دهد', async () => {
+    await loginAs('admin', 'admin1234')
+
+    const reversed = await failure(() =>
+      mock.listActivity({ from: '2026-12-13', to: '2026-12-01' }),
+    )
+    expect(reversed.status).toBe(400)
+    expect(reversed.fieldErrors.to).toBeTruthy()
+
+    expect((await failure(() => mock.listActivity({ result: 'ok' }))).fieldErrors.result).toBeTruthy()
+    expect((await failure(() => mock.listActivity({ actor: 'admin' }))).fieldErrors.actor).toBeTruthy()
+    expect((await failure(() => mock.listActivity({ from: 'bad-date' }))).fieldErrors.from).toBeTruthy()
+    clearTokens()
+  })
+
+  it('action با قالب نادرست ۴۰۰ زیر action می‌دهد، مثل بک‌اند', async () => {
+    await loginAs('admin', 'admin1234')
+
+    const upper = await failure(() => mock.listActivity({ action: 'RESOURCE' }))
+    expect(upper.status).toBe(400)
+    expect(upper.fieldErrors.action).toBeTruthy()
+
+    expect((await failure(() => mock.listActivity({ action: 'resource publish' }))).fieldErrors.action).toBeTruthy()
+    expect((await failure(() => mock.listActivity({ action: '1resource' }))).fieldErrors.action).toBeTruthy()
+    expect((await failure(() => mock.listActivity({ action: 'a'.repeat(101) }))).fieldErrors.action).toBeTruthy()
+    clearTokens()
+  })
+
+  it('فیلتر target_type و target_id با «و» کار می‌کند، مثل بک‌اند', async () => {
+    await loginAs('admin', 'admin1234')
+
+    expect((await mock.listActivity({ target_type: 'user' })).count).toBe(4)
+    expect((await mock.listActivity({ target_type: 'user', target_id: '3' })).count).toBe(3)
+    expect((await mock.listActivity({ target_id: '3' })).count).toBe(3)
+    expect((await mock.listActivity({ target_type: 'resource', target_id: '3' })).count).toBe(0)
+    expect((await mock.listActivity({ target_id: '999' })).count).toBe(0)
+    clearTokens()
+  })
+
+  it('actor و طول target_type/target_id خارج از دامنه ۴۰۰ زیر همان کلید می‌دهد', async () => {
+    await loginAs('admin', 'admin1234')
+
+    // ۲۰ نویسه، بیشتر از سقف ۱۹ نویسه‌ی bigint در بک‌اند
+    expect((await failure(() => mock.listActivity({ actor: '9'.repeat(20) }))).fieldErrors.actor).toBeTruthy()
+    // ۱۹ نویسه ولی بزرگ‌تر از BIGINT_MAX
+    expect((await failure(() => mock.listActivity({ actor: '9999999999999999999' }))).fieldErrors.actor).toBeTruthy()
+    expect((await failure(() => mock.listActivity({ actor: '-1' }))).fieldErrors.actor).toBeTruthy()
+
+    expect((await failure(() =>
+      mock.listActivity({ target_type: 'a'.repeat(51) }),
+    )).fieldErrors.target_type).toBeTruthy()
+    expect((await failure(() =>
+      mock.listActivity({ target_id: 'a'.repeat(65) }),
+    )).fieldErrors.target_id).toBeTruthy()
+    clearTokens()
+  })
 })
 
 describe('mock: تشخیص منبع مشابه و تعارض ویرایش', () => {
@@ -577,6 +985,20 @@ describe('mock: تشخیص منبع مشابه و تعارض ویرایش', () =
 })
 
 describe('mock: فهرست منابع پنل', () => {
+  it('includes the mock creator and seeded extraction metadata', async () => {
+    await loginAs('librarian', 'lib12345')
+    try {
+      const { results } = await mock.listPanelResources({ extraction: 'done' })
+      expect(results).toEqual([expect.objectContaining({
+        created_by: { id: 2, username: 'librarian' },
+        file_type: 'epub',
+        files: [expect.objectContaining({ extraction_status: 'done', extracted_at: expect.any(String) })],
+      })])
+    } finally {
+      clearTokens()
+    }
+  })
+
   it('matches normalized title and authors and applies both file filters to a current version', async () => {
     expect((await failure(() => mock.listPanelResources())).status).toBe(401)
     await loginAs('librarian', 'lib12345')
@@ -592,9 +1014,9 @@ describe('mock: فهرست منابع پنل', () => {
         status: 'archived',
         access_policy: 'restricted',
         files: [
-          { id: 1, file_type: 'pdf', extraction_status: 'pending', is_current: false },
-          { id: 2, file_type: 'pdf', extraction_status: 'done', is_current: true },
-          { id: 3, file_type: 'epub', extraction_status: 'pending', is_current: true },
+          { id: 1, version_id: 20, uploaded_at: '2026-12-09T12:00:00Z', file_type: 'pdf', extraction_status: 'pending', is_current: false },
+          { id: 3, version_id: 10, uploaded_at: '2026-12-09T11:00:00Z', file_type: 'epub', extraction_status: 'pending', is_current: true },
+          { id: 2, version_id: 15, uploaded_at: '2026-12-09T10:00:00Z', file_type: 'pdf', extraction_status: 'done', is_current: true },
         ],
       }
       const noCurrent = { ...row, id: '00000000-0000-4000-8000-000000000047', files: row.files.slice(0, 1) }
@@ -605,6 +1027,11 @@ describe('mock: فهرست منابع پنل', () => {
         count: 1,
         results: [{ id: row.id, file_type: 'epub', files: [{ id: 2, extraction_status: 'done' }, { id: 3 }] }],
       })
+      // In a timestamp tie, compare version ids rather than file ids or array position.
+      row.files[2].uploaded_at = row.files[1].uploaded_at
+      row.files.reverse()
+      const tied = await mock.listPanelResources({ ...filters, file_type: 'pdf', extraction: 'done' })
+      expect(tied.results[0].file_type).toBe('pdf')
       expect((await mock.listPanelResources({ ...filters, file_type: 'pdf', extraction: 'pending' })).results).toEqual([])
       expect((await mock.listPanelResources({ ...filters, extraction: 'no_file' })).results).toMatchObject([
         { id: noCurrent.id, file_type: null, files: [] },

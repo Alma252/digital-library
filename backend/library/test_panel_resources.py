@@ -64,6 +64,21 @@ class PanelResourceTests(APITestCase):
         )
         self.assertEqual([row["id"] for row in self.results(search="علي")], [str(match.pk)])
 
+    def test_title_search_includes_resources_without_authors_with_fixed_query_count(self):
+        without_authors = self.resource("كِتاب مبانی محاسبات ۱۴۰۳")
+        with_authors = self.resource("کتاب مبانی مهندسی ۱۴۰۳")
+        with_authors.authors.add(Author.objects.create(name="علی رضایی"))
+        self.version(without_authors, "pdf", Extraction.DONE)
+        self.version(with_authors, "epub", Extraction.PENDING)
+
+        with self.assertNumQueries(5):
+            rows = self.results(search="كتاب مبانی 1403")
+
+        by_id = {row["id"]: row for row in rows}
+        self.assertEqual(set(by_id), {str(without_authors.pk), str(with_authors.pk)})
+        self.assertEqual(by_id[str(without_authors.pk)]["authors"], [])
+        self.assertEqual(by_id[str(without_authors.pk)]["file_type"], "pdf")
+
     def test_file_type_and_extraction_apply_to_the_same_current_file(self):
         mixed = self.resource("دو فایل", status=Status.ARCHIVED, policy=Policy.RESTRICTED)
         pdf = self.version(mixed, "pdf", Extraction.DONE)

@@ -1,6 +1,7 @@
 import { normalizeFa } from '../../utils/normalizeFa.js'
 import { getAccessToken } from '../tokens.js'
-import { authors, categories, grants, groups, resources, subscriptions, users } from './data.js'
+import { COMMON_PASSWORDS } from './common-passwords.js'
+import { activityLog, authors, categories, grants, groups, plans, resources, subscriptions, users } from './data.js'
 
 // ───────── ابزارها ─────────
 
@@ -28,8 +29,75 @@ function currentUser() {
 
 const isStaff = (user) => user?.role === 'admin' || user?.role === 'librarian'
 
-// mock طرح اشتراک و مجوز اختصاصی ندارد؛ پس subscription برای کاربر واردشده دیده می‌شود
-// ولی دسترسی خواندن/دانلود ندارد و restricted/confidential فقط برای کتابدار/مدیر دیده می‌شود.
+// مثل AccessContext بک‌اند: فقط مجوزهای فعال (لغونشده، منقضی یا زمان‌بندی‌نشده) شمرده می‌شوند.
+const isActiveGrant = (grant, now) => {
+  if (grant.revoked_at) return false
+  if (grant.valid_from && new Date(grant.valid_from) > now) return false
+  if (grant.valid_until && new Date(grant.valid_until) <= now) return false
+  return true
+}
+
+function activeGrants(user) {
+  if (!user || isStaff(user)) return []
+  const now = new Date()
+  const groupIds = user.group_ids || []
+  return grants.filter(
+    (grant) =>
+      isActiveGrant(grant, now) &&
+      (grant.user_id === user.id || (grant.group_id != null && groupIds.includes(grant.group_id))),
+  )
+}
+
+function grantMatches(grant, resource) {
+  if (grant.resource_id === resource.id) return true
+  const categoryIds = resource.categories.map((category) => category.id)
+  return grant.category_id != null && categoryIds.includes(grant.category_id)
+}
+
+function hasGrant(user, resource, operation) {
+  return activeGrants(user).some(
+    (grant) => grant.operation === operation && grantMatches(grant, resource),
+  )
+}
+
+function hasAnyGrant(user, resource) {
+  return activeGrants(user).some((grant) => grantMatches(grant, resource))
+}
+
+// نام و پوشش طرح فقط از plans می‌آید و اشتراک‌ها فقط plan_id دارند.
+function planOf(subscription) {
+  const plan = plans.find((item) => item.id === subscription.plan_id)
+  return plan ? { id: plan.id, name: plan.name } : null
+}
+
+// اشتراک فعال فقط وقتی پوشش می‌دهد که طرحش همان منبع یا یکی از دسته‌های منبع را داشته باشد.
+function hasSubscription(resource, user) {
+  if (!user || isStaff(user)) return false
+  const now = new Date()
+  const planIds = new Set(
+    subscriptions
+      .filter(
+        (sub) =>
+          sub.user_id === user.id &&
+          sub.status === 'active' &&
+          new Date(sub.start_date) <= now &&
+          new Date(sub.end_date) > now,
+      )
+      .map((sub) => sub.plan_id),
+  )
+  if (planIds.size === 0) return false
+  const categoryIds = resource.categories.map((category) => category.id)
+  return plans.some(
+    (plan) =>
+      planIds.has(plan.id) &&
+      plan.is_active !== false &&
+      ((plan.resource_ids || []).includes(resource.id) ||
+        (plan.category_ids || []).some((id) => categoryIds.includes(id))),
+  )
+}
+
+// دیدن منبع جدا از اجازه‌ی عملیات است: هر grant معتبر، restricted/confidential را قابل دیدن
+// می‌کند، ولی فقط عملیات همان grant را باز می‌کند.
 function canSee(resource, user) {
   if (resource.is_deleted) return false
   if (isStaff(user)) return true
@@ -37,21 +105,39 @@ function canSee(resource, user) {
   const policy = resource.access_policy
   if (policy === 'public') return true
   if (policy === 'registered' || policy === 'subscription') return Boolean(user)
+  if (policy === 'restricted' || policy === 'confidential') {
+    return Boolean(user) && hasAnyGrant(user, resource)
+  }
   return false
 }
 
-function accessStatus(resource, user) {
-  if (isStaff(user)) return 'full'
+function allows(resource, user, operation) {
+  if (operation === 'preview' || !canSee(resource, user)) return false
+  if (isStaff(user)) return true
+  if (hasGrant(user, resource, operation)) return true
   const policy = resource.access_policy
-  if (policy === 'public') return 'full'
-  if (policy === 'registered') return user ? 'full' : 'none'
+  if (policy === 'public') return true
+  if (policy === 'registered') return Boolean(user)
+  if (policy === 'subscription') return Boolean(user) && hasSubscription(resource, user)
+  return false
+}
+
+function permissionsFor(resource, user) {
+  return {
+    preview: false,
+    read: allows(resource, user, 'read'),
+    download: allows(resource, user, 'download'),
+  }
+}
+
+function statusFromPermissions({ read, download }) {
+  if (read && download) return 'full'
+  if (read || download) return 'partial'
   return 'none'
 }
 
-function permissionsFor(status) {
-  if (status === 'full') return { preview: true, read: true, download: true }
-  if (status === 'partial') return { preview: true, read: false, download: false }
-  return { preview: false, read: false, download: false }
+function accessStatus(resource, user) {
+  return statusFromPermissions(permissionsFor(resource, user))
 }
 
 function toListItem(resource, user) {
@@ -71,9 +157,19 @@ function toListItem(resource, user) {
 }
 
 function toDetail(resource, user) {
-  const status = accessStatus(resource, user)
-  const { file_type: _fileType, created_by: _creator, ...rest } = resource
-  return { ...rest, access_status: status, permissions: permissionsFor(status) }
+  const permissions = permissionsFor(resource, user)
+  const { file_type: _fileType, created_by: _creator, files, ...rest } = resource
+  return {
+    ...rest,
+    access_status: statusFromPermissions(permissions),
+    permissions,
+    files: (files || []).filter((file) => file.is_current !== false).map((file) => ({
+      ...fileSummary(file),
+      processing_status: file.processing_status,
+      extraction_error: isStaff(user) ? file.extraction_error ?? '' : null,
+      extracted_at: isStaff(user) ? file.extracted_at ?? null : null,
+    })),
+  }
 }
 
 // ───────── منابع ─────────
@@ -429,6 +525,8 @@ export async function updateResource(id, payload = {}) {
   touchResource(resource)
   return resourceWriteResponse(resource, user)
 }
+let nextFileVersionId = resources.length + 1
+
 export async function uploadResourceFile(id, file) {
   await delay()
   const user = currentUser()
@@ -455,8 +553,15 @@ export async function uploadResourceFile(id, file) {
   }
 
   // مثل بک‌اند: یک فایل جاری برای هر قالب (نسخه‌ی قبلی در mock نگه داشته نمی‌شود)
+  const previous = resource.files?.find((item) => item.file_type === type)
+  const versionId = nextFileVersionId++
   const uploaded = {
-    id: Date.now(),
+    id: previous?.id ?? versionId,
+    version_id: versionId,
+    uploaded_at: new Date().toISOString(),
+    extraction_status: 'pending',
+    extraction_error: '',
+    extracted_at: null,
     original_name: name,
     file_type: type,
     size: file?.size ?? 0,
@@ -464,7 +569,7 @@ export async function uploadResourceFile(id, file) {
     is_current: true,
   }
   resource.files = [...(resource.files || []).filter((item) => item.file_type !== type), uploaded]
-  resource.file_type = resource.file_type || type
+  resource.file_type = type
   touchResource(resource)
   return { id: uploaded.id, original_name: name, file_type: type, size: uploaded.size, processing_status: 'ready' }
 }
@@ -557,7 +662,7 @@ export async function me() {
     .filter((item) => item.user_id === user.id)
     .map((item) => ({
       id: item.id,
-      plan: item.plan,
+      plan: planOf(item),
       status: item.status === 'cancelled' || new Date(item.end_date) <= new Date() ? (item.status === 'cancelled' ? 'cancelled' : 'expired') : 'active',
       start_date: item.start_date,
       end_date: item.end_date,
@@ -608,17 +713,26 @@ function paginate(items, params, path) {
 
 const extractionStatuses = ['pending', 'processing', 'done', 'failed', 'no_text']
 
+function fileSummary(file) {
+  return {
+    id: file.id,
+    original_name: file.original_name,
+    file_type: file.file_type,
+    size: file.size,
+    extraction_status: file.extraction_status ?? 'pending',
+  }
+}
+
 function panelResourceRow(resource, files) {
   const { id, title, authors, status, access_policy, created_by = null, created_at, updated_at } = resource
+  const newestFirst = [...files].sort((a, b) =>
+    Date.parse(b.uploaded_at) - Date.parse(a.uploaded_at) || b.version_id - a.version_id,
+  )
   return {
     id, title, authors, status, access_policy, created_by, created_at, updated_at,
-    file_type: files.at(-1)?.file_type ?? null,
-    files: [...files].sort((a, b) => a.id - b.id).map((file) => ({
-      id: file.id,
-      original_name: file.original_name,
-      file_type: file.file_type,
-      size: file.size,
-      extraction_status: file.extraction_status ?? 'pending',
+    file_type: newestFirst[0]?.file_type ?? null,
+    files: newestFirst.sort((a, b) => a.id - b.id).map((file) => ({
+      ...fileSummary(file),
       extraction_error: file.extraction_error ?? '',
       extracted_at: file.extracted_at ?? null,
     })),
@@ -681,19 +795,178 @@ const toUser = (user) => ({
   last_login: user.last_login ?? null,
 })
 
+// نقش‌هایی که از مسیر /users/ قابل دادن هستند؛ ارتقا به مدیر از این مسیر ممکن نیست
+const USER_ROLES = ['librarian', 'user']
+
+// پیام‌های validate_password جنگو با LANGUAGE_CODE='en-us'، عیناً همان متن سرور
+const PASSWORD_MIN_LENGTH = 8
+const PASSWORD_TOO_SHORT =
+  'This password is too short. It must contain at least 8 characters.'
+const PASSWORD_TOO_COMMON = 'This password is too common.'
+const PASSWORD_NUMERIC = 'This password is entirely numeric.'
+
+// همان قاعده‌ی سرور: حداقل طول، رمز رایج و رمز تمام‌عددی. همه‌ی پیام‌ها با هم برمی‌گردند.
+function passwordProblems(password) {
+  const problems = []
+  if (password.length < PASSWORD_MIN_LENGTH) problems.push(PASSWORD_TOO_SHORT)
+  if (COMMON_PASSWORDS.has(password.toLowerCase())) problems.push(PASSWORD_TOO_COMMON)
+  if (/^\d+$/.test(password)) problems.push(PASSWORD_NUMERIC)
+  return problems
+}
+
+// نقش‌های مجاز فیلتر، مثل بک‌اند (بخش ۳)
+const FILTER_ROLES = ['admin', 'librarian', 'user']
+
+// مدیر ارشد در فیلتر admin هم می‌آید و از librarian/user بیرون می‌ماند
 export async function listUsers(params = {}) {
   await delay()
   requireAdmin(currentUser())
 
+  if (params.role && !FILTER_ROLES.includes(params.role)) {
+    throw validationError({ role: ['نقش باید admin، librarian یا user باشد.'] })
+  }
+
+  const rawActive = params.is_active
+  const hasActive = rawActive !== undefined && rawActive !== null && rawActive !== ''
+  if (hasActive && !['true', 'false'].includes(String(rawActive))) {
+    throw validationError({ is_active: ['مقدار is_active باید true یا false باشد.'] })
+  }
+
   const query = normalizeFa(params.search || '')
   const filtered = users.filter((user) => {
     if (query && !normalizeFa(user.username).includes(query) && !normalizeFa(user.email || '').includes(query)) return false
-    if (params.role && user.role !== params.role) return false
-    if (params.is_active !== undefined && params.is_active !== '' && String(user.is_active !== false) !== String(params.is_active)) return false
+    if (params.role === 'admin') {
+      if (user.role !== 'admin' && !user.is_superuser) return false
+    } else if (params.role) {
+      if (user.role !== params.role || user.is_superuser) return false
+    }
+    if (hasActive && String(user.is_active !== false) !== String(rawActive)) return false
     return true
   })
-  filtered.sort((a, b) => a.username.localeCompare(b.username) || a.id - b.id)
+  // مثل بک‌اند: -date_joined و بعد -id (تازه‌ترین اول)
+  filtered.sort(
+    (a, b) => String(b.date_joined || '').localeCompare(String(a.date_joined || '')) || b.id - a.id,
+  )
   return paginate(filtered.map(toUser), params, '/users/')
+}
+
+// POST /users/ ← ۲۰۱. مدیر از این مسیر ساخته نمی‌شود.
+export async function createUser(payload = {}) {
+  await delay()
+  requireAdmin(currentUser())
+
+  const username = String(payload.username ?? '').trim()
+  const email = String(payload.email ?? '').trim()
+  const password = String(payload.password ?? '')
+  const role = payload.role ?? 'user'
+  const errors = {}
+
+  // هم‌قاعده با username در بک‌اند: حداقل ۳ و حداکثر ۱۵۰ نویسه و UnicodeUsernameValidator
+  if (!username) errors.username = [required]
+  else if (username.length < 3) errors.username = ['نام کاربری باید حداقل ۳ نویسه باشد.']
+  else if (username.length > 150) errors.username = ['نام کاربری حداکثر ۱۵۰ نویسه است.']
+  else if (!/^[\p{L}\p{N}_.@+-]+$/u.test(username)) {
+    errors.username = ['نام کاربری فقط می‌تواند شامل حروف، ارقام و @ . + - _ باشد.']
+  } else if (users.some((user) => user.username === username)) {
+    errors.username = ['این نام کاربری قبلاً ثبت شده است.']
+  }
+
+  if (!email) errors.email = [required]
+  else if (!/^\S+@\S+\.\S+$/.test(email)) errors.email = ['ایمیل معتبر وارد کنید.']
+  // یکتایی ایمیل به حروف بزرگ و کوچک حساس نیست (iexact)
+  else if (users.some((user) => String(user.email || '').toLowerCase() === email.toLowerCase())) {
+    errors.email = ['این ایمیل قبلاً ثبت شده است.']
+  }
+
+  if (!password) errors.password = [required]
+  else if (passwordProblems(password).length) errors.password = passwordProblems(password)
+
+  if (!USER_ROLES.includes(role)) {
+    errors.role = ['نقش باید librarian یا user باشد؛ ساخت یا ارتقا به مدیر از این مسیر ممکن نیست.']
+  }
+
+  if (Object.keys(errors).length) throw validationError(errors)
+
+  const user = {
+    id: users.reduce((max, item) => Math.max(max, item.id), 0) + 1,
+    username,
+    email,
+    password,
+    role,
+    is_active: true,
+    date_joined: new Date().toISOString(),
+    last_login: null,
+  }
+  users.push(user)
+  return toUser(user)
+}
+
+// PATCH /users/{id}/ ← ۲۰۰. فقط role و is_active تغییرپذیرند.
+export async function updateUser(id, payload = {}) {
+  await delay()
+  const admin = currentUser()
+  requireAdmin(admin)
+
+  const user = users.find((item) => String(item.id) === String(id))
+  if (!user) {
+    throw apiError(404, { code: 'not_found', message: 'کاربر پیدا نشد.' })
+  }
+
+  if (payload.role === undefined && payload.is_active === undefined) {
+    throw validationError({ non_field_errors: ['حداقل یکی از role یا is_active باید ارسال شود.'] })
+  }
+
+  // تغییر حساب خود مدیر از این مسیر ممنوع است
+  if (String(user.id) === String(admin.id)) {
+    throw validationError({
+      non_field_errors: ['مدیر نمی‌تواند نقش یا وضعیت حساب خودش را تغییر دهد.'],
+    })
+  }
+
+  // حساب superuser با نقش admin دیده می‌شود ولی اینجا تغییرپذیر نیست
+  if (user.is_superuser) {
+    throw validationError({ non_field_errors: ['حساب مدیر ارشد از این مسیر قابل تغییر نیست.'] })
+  }
+
+  if (payload.role !== undefined && !USER_ROLES.includes(payload.role)) {
+    throw validationError({
+      role: ['نقش باید librarian یا user باشد؛ ساخت یا ارتقا به مدیر از این مسیر ممکن نیست.'],
+    })
+  }
+
+  // is_active از فرم رشته می‌آید؛ DRF '»false«' را false می‌گیرد و مقدار دیگر را ۴۰۰ می‌دهد
+  let nextActive
+  if (payload.is_active !== undefined) {
+    if (payload.is_active === true || payload.is_active === 'true') nextActive = true
+    else if (payload.is_active === false || payload.is_active === 'false') nextActive = false
+    else {
+      throw validationError({ is_active: ['مقدار is_active باید true یا false باشد.'] })
+    }
+  }
+
+  const roleChanges = payload.role !== undefined && payload.role !== user.role
+  const deactivates = nextActive === false && user.is_active !== false
+  // مدیر ارشد هم در شمارش مدیران فعال می‌آید، مثل active_admin_count بک‌اند
+  const otherActiveAdmins = users.filter(
+    (item) =>
+      (item.role === 'admin' || item.is_superuser) &&
+      item.is_active !== false &&
+      item.id !== user.id,
+  )
+
+  // تغییر نقش یا غیرفعال‌کردن آخرین مدیر فعال ← ۴۰۹ last_admin، با پیام بک‌اند
+  const lastAdmin =
+    otherActiveAdmins.length === 0 && (user.role === 'admin' || user.is_superuser)
+  if (lastAdmin && (roleChanges || deactivates)) {
+    throw apiError(409, {
+      code: 'last_admin',
+      message: 'آخرین مدیر فعال را نمی‌شود تنزل داد یا غیرفعال کرد.',
+    })
+  }
+
+  if (payload.role !== undefined) user.role = payload.role
+  if (nextActive !== undefined) user.is_active = nextActive
+  return toUser(user)
 }
 
 // وضعیت مؤثر مجوز، با همان ترتیب بک‌اند: revoked، expired، scheduled، active
@@ -868,6 +1141,116 @@ export async function createGrant(payload = {}) {
   }
   grants.unshift(grant)
   return toGrant(grant)
+}
+
+// ───────── سابقه‌ی عملیات (بخش ۴ قرارداد ۲.۰) ─────────
+
+const ACTIVITY_RESULTS = ['success', 'failure']
+// مثل ACTION_RE در بک‌اند: حرف کوچک لاتین، بعد حرف/رقم/_/. تا ۱۰۰ نویسه
+const ACTIVITY_ACTION_RE = /^[a-z][a-z0-9_.]{0,99}$/
+const ACTIVITY_BIGINT_MAX = 9223372036854775807n // هم‌اندازه‌ی BIGINT_MAX بک‌اند؛ BigInt تا دقت از دست نرود
+const BAD_ACTIVITY_ACTOR = 'شناسه عامل باید عدد صحیح باشد.'
+
+// مثل _parse_actor بک‌اند: فقط رقم ascii، حداکثر ۱۹ نویسه و در دامنه‌ی bigint
+function parseActivityActor(raw) {
+  const text = String(raw)
+  if (!/^\d{1,19}$/.test(text) || BigInt(text) > ACTIVITY_BIGINT_MAX) {
+    throw validationError({ actor: [BAD_ACTIVITY_ACTOR] })
+  }
+  return Number(text)
+}
+
+// مقدار تاریخ یا زمان ISO را می‌خواند؛ date-only برای «تا» تا پایان روز حساب می‌شود.
+function activityBound(raw, endOfDay) {
+  const text = String(raw).trim()
+  if (!/^\d{4}-\d{2}-\d{2}([T ].*)?$/.test(text)) return null
+  const iso = text.length === 10 ? `${text}T${endOfDay ? '23:59:59.999' : '00:00:00.000'}Z` : text
+  const time = new Date(iso).getTime()
+  return Number.isNaN(time) ? null : time
+}
+
+function toActivity(entry) {
+  const actor = users.find((user) => user.id === entry.actor_id)
+  return {
+    id: entry.id,
+    created_at: entry.created_at,
+    // actor: null یعنی عملیات خودکار سیستم (مثلاً worker استخراج متن)
+    actor: actor ? { id: actor.id, username: actor.username } : null,
+    action: entry.action,
+    target_type: entry.target_type,
+    target_id: entry.target_id,
+    result: entry.result,
+    note: entry.note,
+  }
+}
+
+// GET /activity/ ← فقط مدیر، فقط خواندنی، تازه‌ترین اول
+export async function listActivity(params = {}) {
+  await delay()
+  requireAdmin(currentUser())
+
+  const action = String(params.action ?? '').trim()
+  if (action && !ACTIVITY_ACTION_RE.test(action)) {
+    throw validationError({
+      action: ['نام عملیات نامعتبر است؛ مثلاً resource.publish یا پیشوند resource. .'],
+    })
+  }
+
+  if (params.result && !ACTIVITY_RESULTS.includes(params.result)) {
+    throw validationError({ result: ['نتیجه باید success یا failure باشد.'] })
+  }
+
+  const actorRaw = params.actor
+  const hasActor = actorRaw !== undefined && actorRaw !== null && actorRaw !== ''
+  const actorId = hasActor ? parseActivityActor(actorRaw) : null
+
+  // مثل بک‌اند: سقف طول نوع هدف و شناسه هدف زیر همان کلید ۴۰۰ می‌دهد
+  const targetType = String(params.target_type ?? '').trim()
+  if (targetType.length > 50) {
+    throw validationError({ target_type: ['نوع هدف حداکثر ۵۰ نویسه است.'] })
+  }
+  const targetId = String(params.target_id ?? '').trim()
+  if (targetId.length > 64) {
+    throw validationError({ target_id: ['شناسه هدف حداکثر ۶۴ نویسه است.'] })
+  }
+
+  const from = params.from ? activityBound(params.from, false) : null
+  const to = params.to ? activityBound(params.to, true) : null
+  if (params.from && from === null) {
+    throw validationError({ from: ['تاریخ شروع معتبر نیست.'] })
+  }
+  if (params.to && to === null) {
+    throw validationError({ to: ['تاریخ پایان معتبر نیست.'] })
+  }
+  // بازه‌ی برعکس ← ۴۰۰ زیر to، عین قرارداد
+  if (from !== null && to !== null && from > to) {
+    throw validationError({ to: ['بازه‌ی زمانی برعکس است؛ پایان باید بعد از شروع باشد.'] })
+  }
+
+  const filtered = activityLog.filter((entry) => {
+    if (hasActor && entry.actor_id !== actorId) return false
+    if (action) {
+      // نام کامل یا پیشوند با نقطه؛ مثلاً resource. همه‌ی resource.* را می‌دهد
+      if (action.endsWith('.')) {
+        if (!entry.action.startsWith(action)) return false
+      } else if (entry.action !== action) {
+        return false
+      }
+    }
+    if (params.result && entry.result !== params.result) return false
+    if (targetType && entry.target_type !== targetType) return false
+    if (targetId && String(entry.target_id) !== targetId) return false
+    const time = new Date(entry.created_at).getTime()
+    if (from !== null && time < from) return false
+    if (to !== null && time > to) return false
+    return true
+  })
+
+  // تازه‌ترین اول، بعد id (ترتیب پایدار)
+  filtered.sort(
+    (a, b) => String(b.created_at).localeCompare(String(a.created_at)) || b.id - a.id,
+  )
+  return paginate(filtered.map(toActivity), params, '/activity/')
 }
 
 export async function revokeGrant(id) {
