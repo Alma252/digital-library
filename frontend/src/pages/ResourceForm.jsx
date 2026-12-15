@@ -1,13 +1,16 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
-import { createResource, getResource, listAuthors, listCategories, updateResource, uploadResourceFile } from '../api/resources.js'
+import { createResource, getResource, listAuthors, listCategories, listSimilarResources, updateResource, uploadResourceFile } from '../api/resources.js'
 import ResourceFileField from '../components/ResourceFileField.jsx'
 import { useAuth } from '../context/useAuth.js'
 import { parseApiError } from '../utils/errors.js'
 import { ALLOWED_EXTENSIONS } from '../utils/uploadConfig.js'
 import { describeUploadError } from '../utils/uploadErrors.js'
+import { STATUS_LABELS, label } from '../utils/labels.js'
 import '../components/forms.css'
 import '../components/resource-form.css'
+
+const EMPTY_SIMILAR = { title_matches: [], isbn_matches: [] }
 
 const EMPTY = {
   title: '', publisher: '', author_ids: [], category_ids: [], language: 'fa',
@@ -74,6 +77,11 @@ export default function ResourceForm() {
   const [fileError, setFileError] = useState(navUploadError)
   const [fileInvalid, setFileInvalid] = useState(false)
   const [currentFiles, setCurrentFiles] = useState([])
+  const [similar, setSimilar] = useState(EMPTY_SIMILAR)
+  const [similarFailed, setSimilarFailed] = useState(false)
+  const [savedWarnings, setSavedWarnings] = useState(
+    Array.isArray(location.state?.warnings) ? location.state.warnings : [],
+  )
 
   useEffect(() => {
     let active = true
@@ -100,12 +108,63 @@ export default function ResourceForm() {
     return () => { active = false }
   }, [editing, id, navUploadError])
 
+  useEffect(() => {
+    if (!allowed) return undefined
+    const title = values.title.trim()
+    const isbn = values.isbn.trim()
+    if (!title && !isbn) return undefined
+    let active = true
+    const timer = setTimeout(() => {
+      const params = { title, isbn }
+      if (editing) params.exclude = id
+      listSimilarResources(params)
+        .then((data) => {
+          if (!active) return
+          setSimilar(data || EMPTY_SIMILAR)
+          setSimilarFailed(false)
+        })
+        .catch(() => {
+          if (!active) return
+          setSimilar(EMPTY_SIMILAR)
+          setSimilarFailed(true)
+        })
+    }, 350)
+    return () => { active = false; clearTimeout(timer) }
+  }, [allowed, editing, id, values.title, values.isbn])
+
+  const warningItems = useMemo(() => {
+    const items = []
+    const titleMatches = similar?.title_matches || []
+    const isbnMatches = similar?.isbn_matches || []
+    if (titleMatches.length) {
+      items.push({ code: 'similar_title', message: 'منبعی با عنوان مشابه وجود دارد.', matches: titleMatches })
+    }
+    if (isbnMatches.length) {
+      items.push({ code: 'similar_isbn', message: 'منبعی با شابک مشابه وجود دارد.', matches: isbnMatches })
+    }
+    for (const warning of savedWarnings) {
+      if (!items.some((item) => item.code === warning.code)) {
+        items.push({ code: warning.code, message: warning.message, matches: [] })
+      }
+    }
+    return items
+  }, [similar, savedWarnings])
+
   const selectedAuthors = useMemo(() => new Set(values.author_ids), [values.author_ids])
   const selectedCategories = useMemo(() => new Set(values.category_ids), [values.category_ids])
 
   function update(name, value) {
     setValues((current) => ({ ...current, [name]: value }))
     setErrors((current) => ({ ...current, [name]: undefined }))
+    if (name === 'title' || name === 'isbn') {
+      setSavedWarnings([])
+      const nextTitle = name === 'title' ? value.trim() : values.title.trim()
+      const nextIsbn = name === 'isbn' ? value.trim() : values.isbn.trim()
+      if (!nextTitle && !nextIsbn) {
+        setSimilar(EMPTY_SIMILAR)
+        setSimilarFailed(false)
+      }
+    }
   }
 
   function toggle(name, currentSet, value) {
@@ -202,7 +261,9 @@ export default function ResourceForm() {
       publication_year: values.publication_year ? Number(values.publication_year) : null,
     }
     setSaving(true)
+    setSavedWarnings([])
     let resourceId = id
+    let responseWarnings = []
 
     try {
       if (editing) {
@@ -213,12 +274,15 @@ export default function ResourceForm() {
           }),
         )
         const updated = await updateResource(id, { ...changes, updated_at: updatedAt })
+        responseWarnings = Array.isArray(updated?.warnings) ? updated.warnings : []
         if (updated?.updated_at) {
           setUpdatedAt(updated.updated_at)
           setOriginal(resourceValues(updated))
         }
       } else {
-        resourceId = (await createResource(payload)).id
+        const created = await createResource(payload)
+        resourceId = created.id
+        responseWarnings = Array.isArray(created?.warnings) ? created.warnings : []
       }
     } catch (error) {
       const parsed = parseApiError(error)
@@ -235,13 +299,14 @@ export default function ResourceForm() {
       } catch (error) {
         const uploadError = describeUploadError(error)
         setSaving(false)
+        setSavedWarnings(responseWarnings)
         if (editing) {
           setFileError(uploadError)
         } else {
           // منبع draft ساخته شده؛ به ویرایش همان می‌رویم تا تلاش دوباره منبع تکراری نسازد
           navigate(`/resources/${resourceId}/edit`, {
             replace: true,
-            state: { uploadError: { ...uploadError, draftSaved: true } },
+            state: { uploadError: { ...uploadError, draftSaved: true }, warnings: responseWarnings },
           })
         }
         return
@@ -249,7 +314,10 @@ export default function ResourceForm() {
     }
 
     // صفحه‌ی جزئیات خودش دوباره منبع را می‌گیرد، پس files[] به‌روز نمایش داده می‌شود
-    navigate(`/resources/${resourceId}`, { replace: true })
+    navigate(`/resources/${resourceId}`, {
+      replace: true,
+      state: responseWarnings.length ? { warnings: responseWarnings } : undefined,
+    })
   }
 
   if (!allowed) return <section><h1>دسترسی غیرمجاز</h1><p>ثبت و ویرایش منابع فقط برای کتابدار و مدیر فعال است.</p><Link to="/">بازگشت به فهرست</Link></section>
@@ -261,6 +329,29 @@ export default function ResourceForm() {
       <h1>{editing ? 'ویرایش منبع' : 'ثبت منبع جدید'}</h1>
       <p className="auth__note">اطلاعات منبع را وارد کنید. فایل منبع را هم می‌توانید همین‌جا بارگذاری کنید (اختیاری).</p>
       {formError && <p className="form-alert" role="alert">{formError}</p>}
+      {warningItems.length > 0 && (
+        <div className="form-warning" role="status">
+          {warningItems.map((item) => (
+            <div key={item.code}>
+              <p>{item.message}</p>
+              {item.matches.length > 0 && (
+                <ul className="form-warning__list">
+                  {item.matches.map((match) => (
+                    <li key={match.id}>
+                      <Link to={`/resources/${match.id}`}>{match.title}</Link>
+                      {match.status && ` (${label(STATUS_LABELS, match.status)})`}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          ))}
+          <p className="form-warning__hint">این هشدار مانع ذخیره نیست.</p>
+        </div>
+      )}
+      {similarFailed && (
+        <p className="field__hint" role="status">بررسی مشابه ممکن نشد.</p>
+      )}
       {needsReload && (
         <button type="button" className="btn" onClick={reloadResource} disabled={reloading}>
           {reloading ? 'در حال بارگذاری…' : 'بارگذاری دوبارهٔ منبع'}

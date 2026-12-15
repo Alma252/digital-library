@@ -86,6 +86,23 @@ describe('صفحه جزئیات منبع', () => {
     expect(await screen.findByText('ارتباط با سرور برقرار نشد')).toBeInTheDocument()
   })
 
+  it('هشدار منبع مشابه بعد از ذخیره را نشان می‌دهد', async () => {
+    renderDetail(id(1), {
+      warnings: [{ code: 'similar_isbn', message: 'منبعی با شابک مشابه وجود دارد.', resource_ids: [] }],
+    })
+    await screen.findByRole('heading', { level: 1 })
+    expect(screen.getByRole('status')).toHaveTextContent('منبعی با شابک مشابه وجود دارد.')
+  })
+
+  it('هشدار منبع مشابه را می‌توان بست', async () => {
+    renderDetail(id(1), {
+      warnings: [{ code: 'similar_isbn', message: 'منبعی با شابک مشابه وجود دارد.', resource_ids: [] }],
+    })
+    await screen.findByRole('heading', { level: 1 })
+    await userEvent.click(screen.getByRole('button', { name: 'بستن' }))
+    expect(screen.queryByText('منبعی با شابک مشابه وجود دارد.')).not.toBeInTheDocument()
+  })
+
   it('لینک بازگشت آدرس فهرست (جست‌وجو و صفحه) را نگه می‌دارد', async () => {
     renderDetail(id(1), { listSearch: '?page=2&language=fa' })
     await screen.findByRole('heading', { level: 1 })
