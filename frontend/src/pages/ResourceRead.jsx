@@ -25,7 +25,8 @@ function EpubReader({ url }) {
       if (!cancelled) setError('نمایش فایل EPUB ممکن نشد.')
     }
     try {
-      book = ePub(url)
+      // آدرس blob پسوند ندارد؛ بدون openAs، epubjs آن را پوشه فرض می‌کند.
+      book = ePub(url, { openAs: 'epub' })
       rendition = book.renderTo(containerRef.current, {
         width: '100%',
         height: '100%',

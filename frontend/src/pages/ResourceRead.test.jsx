@@ -62,7 +62,7 @@ describe('صفحه مطالعه منبع', () => {
     const view = renderRead(id(3))
     expect(await screen.findByRole('heading', { name: 'فلسفه علم برای همه' })).toBeInTheDocument()
     const next = await screen.findByRole('button', { name: 'صفحه بعد' })
-    expect(epubMock.factory).toHaveBeenCalledWith('blob:reader')
+    expect(epubMock.factory).toHaveBeenCalledWith('blob:reader', { openAs: 'epub' })
     expect(URL.createObjectURL.mock.calls[0][0].type).toBe('application/epub+zip')
     expect(epubMock.book.renderTo).toHaveBeenCalledOnce()
     expect(epubMock.rendition.display).toHaveBeenCalled()
