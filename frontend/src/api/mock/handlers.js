@@ -2,6 +2,7 @@ import { normalizeFa } from '../../utils/normalizeFa.js'
 import { getAccessToken } from '../tokens.js'
 import { COMMON_PASSWORDS } from './common-passwords.js'
 import { activityLog, authors, categories, grants, groups, plans, resources, subscriptions, users } from './data.js'
+import { buildEpubBlob, buildPdfBlob } from './sampleFiles.js'
 
 // ───────── ابزارها ─────────
 
@@ -13,6 +14,17 @@ const delay = (ms = 400) =>
 function apiError(status, body) {
   const error = new Error(body.message || 'خطا')
   error.response = { status, data: body }
+  return error
+}
+
+// خطای درخواست blob: مثل axios با responseType: "blob" بدنه‌ی خطا هم Blob است.
+function blobError(status, body) {
+  const error = new Error(body.message || 'خطا')
+  error.response = {
+    status,
+    data: new Blob([JSON.stringify(body)], { type: 'application/json' }),
+    headers: { 'content-type': 'application/json' },
+  }
   return error
 }
 
@@ -606,6 +618,55 @@ export async function requestExtraction(resourceId, fileId) {
   file.extracted_at = null
   return { id: file.id, extraction_status: 'pending' }
 }
+
+// ───────── دریافت فایل (قرارداد ۲.۱ بخش ۲) ─────────
+
+// توکن نامعتبر حتی برای منبع عمومی 401 است؛ نبودن توکن یعنی مهمان.
+async function resourceFileBlob(id, params, operation) {
+  await delay()
+  const token = getAccessToken() || ''
+  const user = currentUser()
+  if (token && !user) {
+    throw blobError(401, { code: 'unauthorized', message: 'نشست شما منقضی شده است. دوباره وارد شوید.' })
+  }
+
+  const resource = resources.find((item) => item.id === id)
+  if (!resource || !canSee(resource, user)) {
+    throw blobError(404, { code: 'not_found', message: 'منبع پیدا نشد.' })
+  }
+  if (!allows(resource, user, operation)) {
+    throw blobError(403, {
+      code: 'forbidden',
+      message: operation === 'read'
+        ? 'شما مجوز مطالعه این منبع را ندارید.'
+        : 'شما مجوز دانلود این منبع را ندارید.',
+    })
+  }
+
+  const currentFiles = (resource.files || []).filter((file) => file.is_current !== false)
+  const rawFile = params?.file
+  let file
+  if (rawFile !== undefined && rawFile !== null) {
+    if (!/^\d+$/.test(String(rawFile))) {
+      throw blobError(400, {
+        code: 'validation_error',
+        message: 'ورودی نامعتبر است.',
+        errors: { file: ['شناسهٔ فایل باید عدد صحیح باشد.'] },
+      })
+    }
+    file = currentFiles.find((item) => String(item.id) === String(rawFile))
+  } else {
+    file = [...currentFiles].sort((a, b) => a.id - b.id)[0]
+  }
+  if (!file) {
+    throw blobError(404, { code: 'not_found', message: 'منبع پیدا نشد.' })
+  }
+
+  return file.file_type === 'epub' ? buildEpubBlob() : buildPdfBlob()
+}
+
+export const readResourceFile = (id, params) => resourceFileBlob(id, params, 'read')
+export const downloadResourceFile = (id, params) => resourceFileBlob(id, params, 'download')
 
 // ───────── احراز هویت ─────────
 
