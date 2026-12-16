@@ -11,6 +11,7 @@ from .activity_views import ActivityLogViewSet
 from .extraction_views import request_extraction
 from .panel_views import PanelResourceList
 from .taxonomy_views import CategoryPanelViewSet, TagLookupViewSet, TagPanelViewSet
+from .delivery_views import ResourceDownloadView, ResourcePreviewView, ResourceReadView
 
 
 
@@ -44,4 +45,7 @@ urlpatterns = router.urls + [
         request_extraction,
         name="resource-file-extract",
     ),
+    path("resources/<uuid:resource_id>/read/", ResourceReadView.as_view(), name="resource-read"),
+    path("resources/<uuid:resource_id>/download/", ResourceDownloadView.as_view(), name="resource-download"),
+    path("resources/<uuid:resource_id>/preview/", ResourcePreviewView.as_view(), name="resource-preview"),
 ]

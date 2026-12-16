@@ -168,3 +168,6 @@ if TESTING:
 EXTRACTION_MAX_CHARS = int(os.getenv("EXTRACTION_MAX_CHARS", "2000000"))
 EXTRACTION_STALE_MINUTES = int(os.getenv("EXTRACTION_STALE_MINUTES", "30"))
 EXTRACTION_MIN_TEXT_CHARS = int(os.getenv("EXTRACTION_MIN_TEXT_CHARS", "20"))
+
+# فرانت با blob کار می‌کند و نام فایل را از files[].original_name هم می‌تواند بگیرد (قرارداد ۱.۳)
+CORS_EXPOSE_HEADERS = ["Content-Disposition"]
