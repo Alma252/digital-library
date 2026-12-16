@@ -3,7 +3,7 @@ from django.utils import timezone
 from rest_framework import serializers
 
 from . import access
-from .models import Author, Category, FileVersion, Plan, Resource, Subscription
+from .models import Author, Category, FileVersion, Plan, Resource, Subscription, Tag
 
 User = get_user_model()
 
@@ -18,6 +18,12 @@ class CategorySerializer(serializers.ModelSerializer):
         model = Category
         fields = ["id", "name"]
 
+
+class TagSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Tag
+        fields = ["id", "name"]
+
 class CategoryLookupSerializer(serializers.ModelSerializer):
     class Meta:
         model = Category
@@ -26,6 +32,7 @@ class CategoryLookupSerializer(serializers.ModelSerializer):
 class ResourceListSerializer(serializers.ModelSerializer):
     authors = AuthorSerializer(many=True, read_only=True)
     categories = CategorySerializer(many=True, read_only=True)
+    tags = serializers.SerializerMethodField()
     file_type = serializers.SerializerMethodField()
     access_status = serializers.SerializerMethodField()
 
@@ -39,11 +46,17 @@ class ResourceListSerializer(serializers.ModelSerializer):
             "calendar",
             "language",
             "categories",
+            "tags",
             "file_type",
             "access_status",
             "status",
             "access_policy",
         ]
+
+    def get_tags(self, resource):
+        # مرتب بر اساس نام؛ با prefetch_related("tags") کوئری اضافه نمی‌زند
+        ordered = sorted(resource.tags.all(), key=lambda tag: (tag.name, tag.id))
+        return TagSerializer(ordered, many=True).data
 
     def get_file_type(self, resource):
         return (
@@ -114,6 +127,13 @@ class ResourceWriteSerializer(serializers.ModelSerializer):
         required=False,
         write_only=True,
     )
+    tag_ids = serializers.PrimaryKeyRelatedField(
+        source="tags",
+        queryset=Tag.objects.all(),
+        many=True,
+        required=False,
+        write_only=True,
+    )
 
     class Meta:
         model = Resource
@@ -121,6 +141,7 @@ class ResourceWriteSerializer(serializers.ModelSerializer):
             "title",
             "author_ids",
             "category_ids",
+            "tag_ids",
             "publisher",
             "publication_year",
             "calendar",
