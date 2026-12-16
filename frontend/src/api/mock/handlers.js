@@ -1,7 +1,7 @@
 import { normalizeFa } from '../../utils/normalizeFa.js'
 import { getAccessToken } from '../tokens.js'
 import { COMMON_PASSWORDS } from './common-passwords.js'
-import { activityLog, authors, categories, grants, groups, plans, resources, subscriptions, users } from './data.js'
+import { activityLog, authors, categories, grants, groups, plans, resources, subscriptions, tags, users } from './data.js'
 
 // ───────── ابزارها ─────────
 
@@ -140,6 +140,15 @@ function accessStatus(resource, user) {
   return statusFromPermissions(permissionsFor(resource, user))
 }
 
+// برچسب‌های منبع، مرتب بر اساس نام (مثل ResponseSerializer بک‌اند)
+function tagsFor(resource) {
+  return [...new Set(resource.tag_ids || [])]
+    .map((id) => tags.find((tag) => tag.id === id))
+    .filter(Boolean)
+    .sort((a, b) => a.name.localeCompare(b.name, 'fa') || a.id - b.id)
+    .map(({ id, name }) => ({ id, name }))
+}
+
 function toListItem(resource, user) {
   return {
     id: resource.id,
@@ -149,6 +158,7 @@ function toListItem(resource, user) {
     calendar: resource.calendar,
     language: resource.language,
     categories: resource.categories,
+    tags: tagsFor(resource),
     file_type: resource.file_type,
     status: resource.status,
     access_policy: resource.access_policy,
@@ -158,9 +168,10 @@ function toListItem(resource, user) {
 
 function toDetail(resource, user) {
   const permissions = permissionsFor(resource, user)
-  const { file_type: _fileType, created_by: _creator, files, ...rest } = resource
+  const { file_type: _fileType, created_by: _creator, tag_ids: _tagIds, files, ...rest } = resource
   return {
     ...rest,
+    tags: tagsFor(resource),
     access_status: statusFromPermissions(permissions),
     permissions,
     files: (files || []).filter((file) => file.is_current !== false).map((file) => ({
@@ -242,8 +253,14 @@ export async function listResources(params = {}) {
   const calendar = params.calendar || ''
   const yearFrom = params.year_from ? Number(params.year_from) : null
   const yearTo = params.year_to ? Number(params.year_to) : null
-  // category می‌تواند تکرار شود؛ منبعی برمی‌گردد که حداقل یکی از این دسته‌ها را داشته باشد (رابطه «یا»)
+  // category و tag می‌توانند تکرار شوند؛ رابطه «یا» است (قرارداد ۲.۱)
   const wantedCategories = [].concat(params.category ?? []).filter((id) => id !== '').map(String)
+  const rawTagValues = [].concat(params.tag ?? []).filter((id) => id !== '' && id != null)
+  const invalidTag = rawTagValues.find((id) => !/^\d+$/.test(String(id)))
+  if (invalidTag !== undefined) {
+    throw validationError({ tag: ['شناسهٔ هر برچسب باید عدد صحیح باشد.'] })
+  }
+  const wantedTags = rawTagValues.map(String)
 
   // قرارداد بخش ۷: همه کلمه‌ها باید در فراداده یا همه در متن باشند
   const containsAll = (haystack) => words.every((word) => haystack.includes(word))
@@ -254,6 +271,7 @@ export async function listResources(params = {}) {
     const access = accessStatus(r, user)
     if (onlyAccessible && access === 'none') return false
     if (wantedCategories.length > 0 && !r.categories.some((c) => wantedCategories.includes(String(c.id)))) return false
+    if (wantedTags.length > 0 && !(r.tag_ids || []).some((id) => wantedTags.includes(String(id)))) return false
     if (params.language && r.language !== params.language) return false
     if (params.file_type && r.file_type !== params.file_type) return false
     if (calendar && r.calendar !== calendar) return false
@@ -417,6 +435,17 @@ export async function listAuthors(params = {}) {
   return authors.filter((a) => !query || normalizeFa(a.name).includes(query))
 }
 
+// GET /tags/?search= ← آرایه‌ی ساده، مرتب بر اساس نام، حداکثر ۵۰ مورد (عمومی)
+export async function listTags(params = {}) {
+  await delay(150)
+  const query = normalizeFa(params.search || '')
+  return tags
+    .filter((tag) => !query || normalizeFa(tag.name).includes(query))
+    .sort((a, b) => a.name.localeCompare(b.name, 'fa') || a.id - b.id)
+    .slice(0, 50)
+    .map(({ id, name }) => ({ id, name }))
+}
+
 
 const similarityFields = [
   ['title', /[\s\p{P}]/gu, 500, 'منبعی با عنوان مشابه وجود دارد.'],
@@ -470,6 +499,14 @@ function touchResource(resource) {
   resource.updated_at = new Date(Math.max(Date.now(), Date.parse(resource.updated_at) + 1)).toISOString()
 }
 
+function validateTagIds(value) {
+  if (value === undefined) return []
+  const ids = Array.isArray(value) ? value : [value]
+  const valid = ids.every((id) => tags.some((tag) => String(tag.id) === String(id)))
+  if (!valid) throw validationError({ tag_ids: ['شناسهٔ برچسب نامعتبر است.'] })
+  return [...new Set(ids.map(Number))]
+}
+
 export async function createResource(payload = {}) {
   await delay()
   const user = currentUser()
@@ -477,6 +514,7 @@ export async function createResource(payload = {}) {
   if (!String(payload.title || '').trim()) {
     throw apiError(400, { code: 'validation_error', message: 'ورودی نامعتبر است.', errors: { title: ['عنوان الزامی است.'] } })
   }
+  const tagIds = validateTagIds(payload.tag_ids)
   const resource = {
     id: crypto.randomUUID(),
     title: payload.title.trim(),
@@ -486,6 +524,7 @@ export async function createResource(payload = {}) {
     calendar: payload.calendar || '',
     language: payload.language || 'fa',
     categories: (payload.category_ids || []).map((id) => categories.find((item) => item.id === id)).filter(Boolean),
+    tag_ids: tagIds,
     keywords: payload.keywords || '', description: payload.description || '', isbn: payload.isbn || '',
     status: 'draft', access_policy: payload.access_policy || 'public', files: [], file_type: null,
     created_by: { id: user.id, username: user.username },
@@ -515,10 +554,12 @@ export async function updateResource(id, payload = {}) {
   if (payload.title !== undefined && !String(payload.title || '').trim()) {
     throw validationError({ title: ['عنوان الزامی است.'] })
   }
+  const nextTagIds = payload.tag_ids !== undefined ? validateTagIds(payload.tag_ids) : null
   if (payload.title !== undefined) resource.title = payload.title.trim()
   if (payload.publisher !== undefined) resource.publisher = payload.publisher
   if (payload.author_ids !== undefined) resource.authors = payload.author_ids.map((authorId) => authors.find((item) => item.id === authorId)).filter(Boolean)
   if (payload.category_ids !== undefined) resource.categories = payload.category_ids.map((categoryId) => categories.find((item) => item.id === categoryId)).filter(Boolean)
+  if (nextTagIds !== null) resource.tag_ids = nextTagIds
   for (const key of ['publication_year', 'calendar', 'language', 'description', 'keywords', 'isbn', 'access_policy']) {
     if (payload[key] !== undefined) resource[key] = payload[key]
   }
@@ -776,6 +817,11 @@ export async function listPanelResources(params = {}) {
   await delay()
   requireStaff(currentUser())
   const { status, access_policy, file_type, extraction } = params
+  const rawTagValues = [].concat(params.tag ?? []).filter((id) => id !== '' && id != null)
+  if (rawTagValues.some((id) => !/^\d+$/.test(String(id)))) {
+    throw validationError({ tag: ['شناسهٔ هر برچسب باید عدد صحیح باشد.'] })
+  }
+  const wantedTags = rawTagValues.map(String)
   const allowed = {
     status: ['draft', 'published', 'archived'],
     access_policy: ['public', 'registered', 'subscription', 'restricted', 'confidential'],
@@ -799,6 +845,7 @@ export async function listPanelResources(params = {}) {
   for (const resource of resources) {
     if (resource.is_deleted || (status && resource.status !== status) ||
         (access_policy && resource.access_policy !== access_policy)) continue
+    if (wantedTags.length > 0 && !(resource.tag_ids || []).some((id) => wantedTags.includes(String(id)))) continue
     const files = (resource.files || []).filter((file) => file.is_current !== false)
     if (extraction === 'no_file') {
       if (file_type || files.length) continue
@@ -1297,4 +1344,282 @@ export async function revokeGrant(id) {
   // لغوی که قبلاً لغو شده، بدون تغییر 200 می‌دهد
   if (!grant.revoked_at) grant.revoked_at = new Date().toISOString()
   return toGrant(grant)
+}
+
+// ───────── دسته‌بندی و برچسب (بخش ۱ قرارداد ۲.۱) ─────────
+
+// مثل normalize_fa بک‌اند: نیم‌فاصله حذف می‌شود، نه فاصله
+function normalizeTaxonomyText(value) {
+  return String(value ?? '')
+    .normalize('NFKC')
+    .replace(/[يى]/g, 'ی')
+    .replace(/ك/g, 'ک')
+    .replace(/ة/g, 'ه')
+    .replace(/[أإ]/g, 'ا')
+    .replace(/ؤ/g, 'و')
+    .replace(/[ـ\u200c\u200d]/g, '')
+    .replace(/[\u064B-\u065F\u0670]/g, '')
+    .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
+    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase()
+}
+
+const TAXONOMY_NAME_MAX = 100
+const TAXONOMY_NAME_TAKEN =
+  'این نام قبلاً ثبت شده است (فاصله، نیم‌فاصله و املای «ی/ي» و «ک/ك» تفاوتی ایجاد نمی‌کند).'
+const TAXONOMY_NAME_INVALID = 'نام باید حداقل یک حرف یا رقم معتبر داشته باشد.'
+
+function validTaxonomyName(raw) {
+  if (raw === undefined || raw === null) throw validationError({ name: [required] })
+  if (typeof raw !== 'string') throw validationError({ name: ['نام باید متن باشد.'] })
+  const name = raw.trim()
+  if (!name) throw validationError({ name: [required] })
+  if (name.length > TAXONOMY_NAME_MAX) {
+    throw validationError({ name: [`نام حداکثر ${TAXONOMY_NAME_MAX} نویسه می‌تواند باشد.`] })
+  }
+  if (!normalizeTaxonomyText(name)) throw validationError({ name: [TAXONOMY_NAME_INVALID] })
+  return name
+}
+
+function ensureUniqueTaxonomyName(items, name, excludeId = null) {
+  const key = normalizeTaxonomyText(name)
+  if (items.some((item) => item.id !== excludeId && normalizeTaxonomyText(item.name) === key)) {
+    throw apiError(400, {
+      code: 'validation_error',
+      message: 'ورودی نامعتبر است.',
+      errors: { name: [TAXONOMY_NAME_TAKEN] },
+    })
+  }
+}
+
+function byTaxonomyName(a, b) {
+  return a.name.localeCompare(b.name, 'fa') || a.id - b.id
+}
+
+function categoryRow(category) {
+  const parent = categories.find((item) => item.id === category.parent) || null
+  return {
+    id: category.id,
+    name: category.name,
+    parent: parent ? { id: parent.id, name: parent.name } : null,
+    children_count: categories.filter((item) => item.parent === category.id).length,
+    resources_count: resources.filter(
+      (resource) => !resource.is_deleted && resource.categories.some((item) => item.id === category.id),
+    ).length,
+  }
+}
+
+function tagRow(tag) {
+  return {
+    id: tag.id,
+    name: tag.name,
+    resources_count: resources.filter(
+      (resource) => !resource.is_deleted && (resource.tag_ids || []).includes(tag.id),
+    ).length,
+  }
+}
+
+function parseParentId(raw) {
+  if (raw === null || raw === '') return null
+  if (typeof raw === 'number' && Number.isInteger(raw) && raw > 0) return raw
+  if (typeof raw === 'string' && /^\d+$/.test(raw)) return Number(raw)
+  throw apiError(400, {
+    code: 'validation_error',
+    message: 'ورودی نامعتبر است.',
+    errors: { parent_id: ['شناسه‌ی والد نامعتبر است.'] },
+  })
+}
+
+function categoryDepth(id) {
+  let depth = 0
+  let current = categories.find((item) => item.id === id)
+  const seen = new Set()
+  while (current && !seen.has(current.id)) {
+    seen.add(current.id)
+    depth += 1
+    current = categories.find((item) => item.id === current.parent)
+  }
+  return depth
+}
+
+function categoryHeight(id) {
+  const children = categories.filter((item) => item.parent === id)
+  return 1 + Math.max(0, ...children.map((child) => categoryHeight(child.id)))
+}
+
+function validateCategoryParent(parentId, selfId = null) {
+  if (parentId === null) return null
+  const parent = categories.find((item) => item.id === parentId)
+  if (!parent) {
+    throw apiError(400, {
+      code: 'validation_error',
+      message: 'ورودی نامعتبر است.',
+      errors: { parent_id: ['دسته‌ی والد پیدا نشد.'] },
+    })
+  }
+  if (selfId !== null) {
+    let walker = parent
+    const seen = new Set()
+    while (walker && !seen.has(walker.id)) {
+      if (walker.id === selfId) {
+        throw apiError(400, {
+          code: 'validation_error',
+          message: 'ورودی نامعتبر است.',
+          errors: { parent_id: ['دسته نمی‌تواند والد خودش یا یکی از زیردسته‌هایش باشد.'] },
+        })
+      }
+      seen.add(walker.id)
+      walker = categories.find((item) => item.id === walker.parent)
+    }
+  }
+  const deepest = categoryDepth(parent.id) + (selfId !== null ? categoryHeight(selfId) : 1)
+  if (deepest > 3) {
+    throw apiError(400, {
+      code: 'validation_error',
+      message: 'ورودی نامعتبر است.',
+      errors: { parent_id: ['درخت دسته‌ها حداکثر 3 سطح می‌تواند باشد.'] },
+    })
+  }
+  return parent.id
+}
+
+function findCategory(id) {
+  const category = categories.find((item) => String(item.id) === String(id))
+  if (!category) throw apiError(404, { code: 'not_found', message: 'دسته‌بندی پیدا نشد.' })
+  return category
+}
+
+function findTag(id) {
+  const tag = tags.find((item) => String(item.id) === String(id))
+  if (!tag) throw apiError(404, { code: 'not_found', message: 'برچسب پیدا نشد.' })
+  return tag
+}
+
+export async function listPanelCategories(params = {}) {
+  await delay()
+  requireAdmin(currentUser())
+  const query = normalizeFa(params.search || '')
+  const rows = categories
+    .filter((item) => !query || normalizeFa(item.name).includes(query))
+    .sort(byTaxonomyName)
+    .map(categoryRow)
+  return paginate(rows, params, '/panel/categories/')
+}
+
+export async function createPanelCategory(payload = {}) {
+  await delay()
+  requireAdmin(currentUser())
+  const name = validTaxonomyName(payload.name)
+  ensureUniqueTaxonomyName(categories, name)
+  const parentId = payload.parent_id === undefined ? null : validateCategoryParent(parseParentId(payload.parent_id))
+  const category = { id: Math.max(0, ...categories.map((item) => item.id)) + 1, name, parent: parentId }
+  categories.push(category)
+  return categoryRow(category)
+}
+
+export async function updatePanelCategory(id, payload = {}) {
+  await delay()
+  requireAdmin(currentUser())
+  const category = findCategory(id)
+  const next = { ...category }
+  if (payload.name !== undefined) {
+    const name = validTaxonomyName(payload.name)
+    ensureUniqueTaxonomyName(categories, name, category.id)
+    next.name = name
+  }
+  if ('parent_id' in payload) {
+    const requested = parseParentId(payload.parent_id)
+    if (requested === category.id) {
+      throw apiError(400, {
+        code: 'validation_error',
+        message: 'ورودی نامعتبر است.',
+        errors: { parent_id: ['دسته نمی‌تواند والد خودش یا یکی از زیردسته‌هایش باشد.'] },
+      })
+    }
+    next.parent = validateCategoryParent(requested, category.id)
+  }
+  Object.assign(category, next)
+  return categoryRow(category)
+}
+
+function categoryUsage(category) {
+  return {
+    children: categories.filter((item) => item.parent === category.id).length,
+    resources: resources.filter(
+      (resource) => !resource.is_deleted && resource.categories.some((item) => item.id === category.id),
+    ).length,
+    plans: plans.filter((plan) => (plan.category_ids || []).includes(category.id)).length,
+    // مجوز لغوشده مانع نیست
+    grants: grants.filter((grant) => grant.category_id === category.id && !grant.revoked_at).length,
+    // محدوده‌ی کتابدار فعلاً همیشه صفر است (بخش ۱ قرارداد ۲.۱)
+    librarians: 0,
+  }
+}
+
+export async function deletePanelCategory(id) {
+  await delay()
+  requireAdmin(currentUser())
+  const category = findCategory(id)
+  const usage = categoryUsage(category)
+  if (Object.values(usage).some((count) => count > 0)) {
+    throw apiError(409, {
+      code: 'in_use',
+      message: 'دسته در حال استفاده است؛ ابتدا وابستگی‌های آن را بردارید.',
+      usage,
+    })
+  }
+  for (const resource of resources) {
+    resource.categories = resource.categories.filter((item) => item.id !== category.id)
+  }
+  // مثل آبشار بک‌اند: مجوزهای لغوشده هم پاک می‌شوند
+  for (let index = grants.length - 1; index >= 0; index -= 1) {
+    if (grants[index].category_id === category.id) grants.splice(index, 1)
+  }
+  categories.splice(categories.indexOf(category), 1)
+}
+
+export async function listPanelTags(params = {}) {
+  await delay()
+  requireAdmin(currentUser())
+  const query = normalizeFa(params.search || '')
+  const rows = tags
+    .filter((item) => !query || normalizeFa(item.name).includes(query))
+    .sort(byTaxonomyName)
+    .map(tagRow)
+  return paginate(rows, params, '/panel/tags/')
+}
+
+export async function createPanelTag(payload = {}) {
+  await delay()
+  requireAdmin(currentUser())
+  const name = validTaxonomyName(payload.name)
+  ensureUniqueTaxonomyName(tags, name)
+  const tag = { id: Math.max(0, ...tags.map((item) => item.id)) + 1, name }
+  tags.push(tag)
+  return tagRow(tag)
+}
+
+export async function updatePanelTag(id, payload = {}) {
+  await delay()
+  requireAdmin(currentUser())
+  const tag = findTag(id)
+  if (payload.name !== undefined) {
+    const name = validTaxonomyName(payload.name)
+    ensureUniqueTaxonomyName(tags, name, tag.id)
+    tag.name = name
+  }
+  return tagRow(tag)
+}
+
+export async function deletePanelTag(id) {
+  await delay()
+  requireAdmin(currentUser())
+  const tag = findTag(id)
+  // پیوند برچسب از همه‌ی منابع (حتی حذف‌شده‌ها) برداشته می‌شود
+  for (const resource of resources) {
+    if (resource.tag_ids) resource.tag_ids = resource.tag_ids.filter((tagId) => tagId !== tag.id)
+  }
+  tags.splice(tags.indexOf(tag), 1)
 }

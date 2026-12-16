@@ -14,12 +14,24 @@ export const users = [
   { id: 6, username: 'superadmin', email: 'superadmin@example.com', password: 'super12345', role: 'admin', is_active: true, is_superuser: true, date_joined: '2026-08-20T08:00:00Z', last_login: '2026-12-01T08:00:00Z' },
 ]
 
+// parent شناسه‌ی والد یا null است؛ مثل GET /categories/ قرارداد ۲.۱
 export const categories = [
-  { id: 1, name: 'ادبیات' },
-  { id: 2, name: 'تاریخ' },
-  { id: 3, name: 'علوم کامپیوتر' },
-  { id: 4, name: 'فلسفه' },
-  { id: 5, name: 'علوم پایه' },
+  { id: 1, name: 'ادبیات', parent: null },
+  { id: 2, name: 'تاریخ', parent: null },
+  { id: 3, name: 'علوم کامپیوتر', parent: null },
+  { id: 4, name: 'فلسفه', parent: null },
+  { id: 5, name: 'علوم پایه', parent: null },
+  { id: 6, name: 'رمان', parent: 1 },
+  { id: 7, name: 'شعر', parent: 1 },
+  { id: 8, name: 'تاریخ معاصر', parent: 2 },
+  { id: 9, name: 'شعر معاصر', parent: 7 },
+]
+
+export const tags = [
+  { id: 1, name: 'آموزشی' },
+  { id: 2, name: 'تاریخی' },
+  { id: 3, name: 'علمی' },
+  { id: 4, name: 'ادبی' },
 ]
 
 export const authors = [
@@ -59,6 +71,8 @@ function build(index) {
   const { id: creatorId, username } = users.find((user) => user.role === 'librarian')
   const status = n === 9 || n === 18 ? 'draft' : n === 23 ? 'archived' : 'published'
 
+  const tagIds = n % 2 === 0 ? [1] : n % 3 === 0 ? [2, 3] : n === 1 ? [4] : []
+
   return {
     id: `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`,
     title: round === 0 ? title : `${title} (ویرایش ${round + 1})`,
@@ -68,6 +82,7 @@ function build(index) {
     calendar,
     language,
     categories: categoryIds.map(catById),
+    tag_ids: tagIds,
     keywords: 'کلیدواژه، نمونه',
     description: 'خلاصه‌ای از محتوای این منبع. این متن ساختگی است.',
     isbn: '',
