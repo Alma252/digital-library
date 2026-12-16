@@ -71,7 +71,7 @@ class PanelResourceTests(APITestCase):
         self.version(without_authors, "pdf", Extraction.DONE)
         self.version(with_authors, "epub", Extraction.PENDING)
 
-        with self.assertNumQueries(5):
+        with self.assertNumQueries(6):
             rows = self.results(search="كتاب مبانی 1403")
 
         by_id = {row["id"]: row for row in rows}
@@ -114,7 +114,7 @@ class PanelResourceTests(APITestCase):
         FileVersion.objects.filter(pk=done.pk).update(extracted_at=now)
         Resource.objects.filter(pk__in=[first.pk, second.pk]).update(updated_at=now - timedelta(days=1))
         Resource.objects.filter(pk=newest.pk).update(updated_at=now)
-        with self.assertNumQueries(5):
+        with self.assertNumQueries(6):
             rows = self.results()
         expected = [newest, *sorted([first, second], key=lambda resource: resource.pk)]
         self.assertEqual([row["id"] for row in rows], [str(resource.pk) for resource in expected])

@@ -68,7 +68,7 @@ class ResourceViewSet(mixins.ListModelMixin,mixins.RetrieveModelMixin,viewsets.G
 
         ctx = access.get_access_context(self.request)
         queryset = queryset.filter(access.visibility_q(ctx)).distinct()
-        queryset = queryset.prefetch_related("categories", "authors")
+        queryset = queryset.prefetch_related("categories", "authors", "tags")
 
         queryset = queryset.order_by("-created_at", "id")
 
@@ -82,6 +82,13 @@ class ResourceViewSet(mixins.ListModelMixin,mixins.RetrieveModelMixin,viewsets.G
                 )
 
             queryset = queryset.filter(categories__id__in=category_ids).distinct()
+        tag_values = self.request.query_params.getlist("tag")
+        if tag_values:
+            try:
+                tag_ids = [int(value) for value in tag_values]
+            except ValueError:
+                raise ValidationError({"tag": ["شناسهٔ هر برچسب باید عدد صحیح باشد."]})
+            queryset = queryset.filter(tags__id__in=tag_ids).distinct()
         language = self.request.query_params.get("language")
         if language:
             queryset = queryset.filter(language=language)

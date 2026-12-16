@@ -10,6 +10,7 @@ from .grant_views import GrantViewSet, grant_detail_not_allowed
 from .activity_views import ActivityLogViewSet
 from .extraction_views import request_extraction
 from .panel_views import PanelResourceList
+from .taxonomy_views import CategoryPanelViewSet, TagLookupViewSet, TagPanelViewSet
 
 
 
@@ -22,6 +23,9 @@ router.register("plans", PlanViewSet, basename="plan")
 router.register("subscriptions", SubscriptionViewSet, basename="subscription")
 router.register("grants", GrantViewSet, basename="grant")
 router.register("activity", ActivityLogViewSet, basename="activity")
+router.register("tags", TagLookupViewSet, basename="tag")
+router.register("panel/categories", CategoryPanelViewSet, basename="panel-category")
+router.register("panel/tags", TagPanelViewSet, basename="panel-tag")
 
 urlpatterns = router.urls + [
     path("panel/resources/", PanelResourceList.as_view(), name="panel-resource-list"),

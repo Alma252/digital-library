@@ -8,9 +8,9 @@ from rest_framework.permissions import IsAuthenticated
 
 from users.permissions import IsLibrarianOrAdmin
 
-from .models import Author, FileVersion, Resource, ResourceFile
+from .models import Author, FileVersion, Resource, ResourceFile, Tag
 from .search import SEARCH_CONFIG, build_search_query
-from .serializers import AuthorSerializer
+from .serializers import AuthorSerializer, TagSerializer
 from .sql_normalize import normalized_expression
 from .views import ResourcePagination
 
@@ -29,6 +29,7 @@ class PanelResourceFilters(serializers.Serializer):
     extraction = serializers.ChoiceField(
         choices=[*FileVersion.ExtractionStatus.values, NO_FILE], required=False, allow_blank=True,
     )
+    language = serializers.CharField(required=False, allow_blank=True)
 
 
 class PanelFileSerializer(serializers.ModelSerializer):
@@ -45,6 +46,7 @@ class PanelFileSerializer(serializers.ModelSerializer):
 
 class PanelResourceSerializer(serializers.ModelSerializer):
     authors = AuthorSerializer(many=True, read_only=True)
+    tags = serializers.SerializerMethodField()
     created_by = serializers.SerializerMethodField()
     file_type = serializers.SerializerMethodField()
     files = serializers.SerializerMethodField()
@@ -52,9 +54,13 @@ class PanelResourceSerializer(serializers.ModelSerializer):
     class Meta:
         model = Resource
         fields = (
-            "id", "title", "authors", "status", "access_policy", "file_type",
+            "id", "title", "authors", "tags", "status", "access_policy", "file_type",
             "created_by", "created_at", "updated_at", "files",
         )
+
+    def get_tags(self, resource):
+        ordered = sorted(resource.tags.all(), key=lambda tag: (tag.name, tag.id))
+        return TagSerializer(ordered, many=True).data
 
     def get_created_by(self, resource):
         if resource.created_by is None:
@@ -83,8 +89,25 @@ class PanelResourceList(ListAPIView):
         params = filters.validated_data
         queryset = Resource.objects.filter(
             is_deleted=False,
-            **{name: params[name] for name in ("status", "access_policy") if params.get(name)},
+            **{name: params[name] for name in ("status", "access_policy", "language") if params.get(name)},
         )
+
+        category_values = self.request.query_params.getlist("category")
+        if category_values:
+            try:
+                category_ids = [int(value) for value in category_values]
+            except ValueError:
+                raise ValidationError(
+                    {"category": ["شناسهٔ هر دسته باید عدد صحیح باشد."]}
+                )
+            queryset = queryset.filter(categories__id__in=category_ids).distinct()
+        tag_values = self.request.query_params.getlist("tag")
+        if tag_values:
+            try:
+                tag_ids = [int(value) for value in tag_values]
+            except ValueError:
+                raise ValidationError({"tag": ["شناسهٔ هر برچسب باید عدد صحیح باشد."]})
+            queryset = queryset.filter(tags__id__in=tag_ids).distinct()
 
         current_versions = FileVersion.objects.filter(is_current=True)
         file_type = params.get("file_type")
@@ -114,6 +137,7 @@ class PanelResourceList(ListAPIView):
 
         return queryset.select_related("created_by").prefetch_related(
             Prefetch("authors", queryset=Author.objects.order_by("id")),
+            Prefetch("tags", queryset=Tag.objects.order_by("name", "id")),
             Prefetch("files", queryset=ResourceFile.objects.order_by("id").prefetch_related(
                 Prefetch("versions", queryset=current_versions.order_by("pk"), to_attr="current_versions"),
             )),
