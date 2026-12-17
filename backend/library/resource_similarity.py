@@ -59,7 +59,11 @@ def similar_resources(title="", isbn="", exclude=None, ctx=None):
 
 
 def resource_warnings(resource, ctx=None):
-    matches = similar_resources(resource.title, resource.isbn, exclude=resource.pk, ctx=ctx)
+    return similarity_warnings(resource.title, resource.isbn, exclude=resource.pk, ctx=ctx)
+
+
+def similarity_warnings(title, isbn, *, exclude=None, ctx=None):
+    matches = similar_resources(title, isbn, exclude=exclude, ctx=ctx)
     return [
         {"code": code, "message": message, "resource_ids": [item["id"] for item in matches[key]]}
         for key, code, message in (

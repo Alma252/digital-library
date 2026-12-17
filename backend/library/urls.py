@@ -14,6 +14,7 @@ from .taxonomy_views import CategoryPanelViewSet, TagLookupViewSet, TagPanelView
 from .delivery_views import ResourceDownloadView, ResourcePreviewView, ResourceReadView
 from .reports_views import report_overview, report_top_resources
 from .suggest_views import resource_suggest
+from .bulk_import import bulk_resources, bulk_template
 
 
 
@@ -31,6 +32,8 @@ router.register("panel/categories", CategoryPanelViewSet, basename="panel-catego
 router.register("panel/tags", TagPanelViewSet, basename="panel-tag")
 
 urlpatterns = [
+    path("resources/bulk/", bulk_resources, name="resource-bulk"),
+    path("resources/bulk/template/", bulk_template, name="resource-bulk-template"),
     path("resources/suggest/", resource_suggest, name="resource-suggest"),
 ] + router.urls + [
     path("panel/resources/", PanelResourceList.as_view(), name="panel-resource-list"),
