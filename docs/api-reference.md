@@ -235,6 +235,8 @@
 | `files` | فقط فایل‌های جاری: `id` (شناسه‌ی فایل)، `original_name`, `file_type`, `size`, `processing_status` (همیشه `ready` و فقط یعنی فایل ذخیره و اعتبارسنجی شده)، `extraction_status`، `extraction_error` و `extracted_at` (دو مورد آخر فقط برای کتابدار و مدیر؛ برای بقیه `null`) — بخش «استخراج متن PDF و EPUB» |
 | `created_at`, `updated_at` | زمان سرور |
 
+هر `GET` موفق (۲۰۰) یک رویداد `page_view` می‌سازد (برای مهمان `user` خالی است و مشاهده‌ی کارکنان هم شمرده می‌شود). `HEAD`، خطاها و فهرست‌ها رویدادی نمی‌سازند.
+
 ### POST `/api/resources/`
 
 ساخت منبع (همیشه `draft`). دسترسی: مدیریتی.
@@ -613,6 +615,44 @@ python manage.py process_extractions --loop     # دائم اجرا؛ توقف �
 - جست‌وجو، فیلتر `accessible=true` و پیشنهاد عنوان/شابک (`similar` و `warnings`) فقط از منابعی می‌سازند که برای همین کاربر نادیدنی نیستند.
 - دسته‌ای که در محدوده‌ی کتابداری است با **409** `in_use` (`usage.librarians`) قابل حذف نیست.
 - فیلد `can_manage` هنوز به پاسخ‌ها اضافه نشده است؛ فرانت فعلاً وضعیت محدودیت را از `/api/users/` می‌بیند و تصمیم نهایی سمت سرور است.
+
+---
+
+## گزارش‌ها و مشاهده‌ی صفحه
+
+### رویدادهای استفاده
+- `page_view`: هر `GET /api/resources/{id}/` موفق. باز شدن فرم ویرایش و مشاهده‌ی کارکنان هم یک بازدید حساب می‌شود و تکرار (مثلاً رفرش) هم شمرده می‌شود.
+- `read` و `download`: فقط از `GET .../read/` و `GET .../download/` (بخش «دریافت فایل»). **مشاهده‌ی صفحه و دانلود موفق هرگز با هم یکی حساب نمی‌شوند.**
+- درخواست ردشده (۴۰۱، ۴۰۳، ۴۰۴ و ۴۰۰) رویداد نمی‌سازد. خطای ثبت رویداد مانع پاسخ نیست.
+
+### بازه‌ی زمانی (هر دو endpoint)
+`from` و `to`: تاریخ (`2026-12-09`) یا زمان ISO، هر دو شامل. `to` بدون ساعت یعنی تا پایان همان روز UTC؛ زمان بدون منطقه UTC حساب می‌شود. اگر `to` نیامد اکنون، و اگر `from` نیامد ۳۰ روز قبل از `to`. بازه‌ی برعکس یا بیش از ۳۶۶ روز ← **400** زیر `to` (یا زیر `from` وقتی `to` نیامده)؛ مقدار نامعتبر ← **400** زیر همان کلید. پاسخ `range` را با `to` شامل نشان می‌دهد.
+
+### GET `/api/reports/overview/?from=&to=`
+فقط `admin` (مهمان **401**، دیگران **403**). `resources` و `users` وضعیت همین لحظه‌اند؛ فقط `created_in_range` و `usage` به بازه بسته‌اند.
+```json
+{
+  "range": { "from": "2026-11-15T00:00:00Z", "to": "2026-12-15T23:59:59Z" },
+  "resources": { "total": 120, "by_status": { "draft": 10, "published": 100, "archived": 10 }, "created_in_range": 14 },
+  "users": { "total": 40, "active": 38, "by_role": { "admin": 1, "librarian": 3, "user": 36 } },
+  "subscriptions": { "active_now": 12 },
+  "usage": { "page_views": 900, "reads": 210, "downloads": 95, "failed_reads": 1, "failed_downloads": 2, "active_users": 25 },
+  "definitions": { "page_views": "…", "reads": "…", "downloads": "…", "failed_reads": "…", "failed_downloads": "…", "active_users": "…" }
+}
+```
+- `resources` منابع حذف‌نرم‌شده را نمی‌شمارد. `by_role` همه‌ی کاربران را می‌شمارد (superuser مدیر است).
+- `active_now`: اشتراک با وضعیت `active` و `start_date <= اکنون < end_date` (مثل `status` اشتراک‌ها؛ به فعال‌بودن طرح کاری ندارد).
+- `usage` همه‌ی رویدادهای بازه را می‌شمارد، حتی منابعی که بعداً حذف نرم شده‌اند؛ پس جمع `top-resources` ممکن است کمتر باشد. `active_users` کاربران واردشده‌ی متمایز با دست‌کم یک رویداد **موفق** است.
+- `definitions` متن فارسی تعریف هر شاخص است و رابط باید آن را کنار شاخص نشان بدهد. هیچ شناسه یا نام کاربر و داده‌ی خصوصی در گزارش نیست.
+
+### GET `/api/reports/top-resources/?metric=&from=&to=&limit=`
+فقط `admin`. `metric` الزامی: `page_view`، `read` یا `download` (وگرنه **400** زیر `metric`). `limit` پیش‌فرض ۱۰ و حداکثر ۵۰ (بیشتر برش می‌خورد؛ غیرعددی یا صفر ← **400** زیر `limit`).
+```json
+{ "metric": "download", "range": { "from": "…", "to": "…" },
+  "results": [ { "id": "uuid", "title": "…", "status": "published", "count": 31 } ],
+  "definitions": { "downloads": "…" } }
+```
+فقط رویدادهای **موفق** همان نوع و منابع **حذف‌نشده** شمرده می‌شوند؛ منبع بدون رویداد نمی‌آید. ترتیب: `count` نزولی و بعد `id`. `definitions` فقط تعریف شاخص انتخاب‌شده را دارد (با کلید `page_views`، `reads` یا `downloads`).
 
 ---
 
