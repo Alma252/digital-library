@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -36,6 +37,22 @@ const combobox = () => screen.getByRole('combobox', { name: /جست‌وجو/ })
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
+function StatefulFilters({ onChange }) {
+  const [values, setValues] = useState(baseValues)
+  return (
+    <ResourceFilters
+      values={values}
+      categories={[]}
+      hasFilters={Boolean(values.search)}
+      onChange={(changes) => {
+        onChange(changes)
+        setValues((current) => ({ ...current, ...changes }))
+      }}
+      onClear={() => setValues(baseValues)}
+    />
+  )
+}
+
 describe('پیشنهاد عبارت (F13)', () => {
   beforeEach(() => {
     api.suggestResources.mockReset()
@@ -54,6 +71,58 @@ describe('پیشنهاد عبارت (F13)', () => {
     await wait(350)
     expect(api.suggestResources).toHaveBeenCalledTimes(1)
     expect(api.suggestResources).toHaveBeenCalledWith({ q: 'تار' }, expect.anything())
+  })
+
+  it('بعد از به‌روزرسانی آدرس توسط همان تایپ، پیشنهادها بسته نمی‌شوند', async () => {
+    api.suggestResources.mockResolvedValue({
+      query: 'تار',
+      corrections: [],
+      related: [{ text: 'تاریخ معاصر ایران', type: 'title' }],
+    })
+    const onChange = vi.fn()
+    const user = userEvent.setup()
+    render(<StatefulFilters onChange={onChange} />)
+
+    await user.type(combobox(), 'تار')
+    await screen.findByRole('listbox')
+    await wait(250)
+    expect(onChange).toHaveBeenCalledWith({ search: 'تار', page: '' })
+    expect(screen.getByRole('listbox')).toBeInTheDocument()
+    expect(combobox()).toHaveValue('تار')
+  })
+
+  it('تغییر بیرونی آدرس، کادر را هماهنگ و پیشنهادها را می‌بندد', async () => {
+    api.suggestResources.mockResolvedValue({
+      query: 'تار',
+      corrections: [],
+      related: [{ text: 'تاریخ معاصر ایران', type: 'title' }],
+    })
+    const user = userEvent.setup()
+    const { unmount } = render(
+      <ResourceFilters
+        values={baseValues}
+        categories={[]}
+        hasFilters={false}
+        onChange={vi.fn()}
+        onClear={vi.fn()}
+      />,
+    )
+    await user.type(combobox(), 'تار')
+    await screen.findByRole('listbox')
+    unmount()
+
+    const external = { ...baseValues, search: 'تاریخ' }
+    render(
+      <ResourceFilters
+        values={external}
+        categories={[]}
+        hasFilters
+        onChange={vi.fn()}
+        onClear={vi.fn()}
+      />,
+    )
+    expect(combobox()).toHaveValue('تاریخ')
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
   })
 
   it('درخواست در حال اجرا با تغییر عبارت لغو می‌شود', async () => {

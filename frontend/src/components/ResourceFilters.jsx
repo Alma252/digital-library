@@ -53,11 +53,15 @@ export default function ResourceFilters({
   // وقتی URL عوض شد (دکمه برگشت مرورگر، پاک‌کردن فیلترها)، کادر جست‌وجو هم هماهنگ شود
   if (values.search !== syncedSearch) {
     setSyncedSearch(values.search)
-    setSearchText(values.search)
-    setSuggestTyping(false)
-    setSuggestions(null)
-    setSuggestOpen(false)
-    setActiveIndex(-1)
+    // تغییر ناشی از همان تایپ کاربر است؛ پیشنهادها را باز نگه دار.
+    // فقط تغییر بیرونی (برگشت مرورگر، پاک‌کردن فیلترها) کادر را هماهنگ و پیشنهادها را بسته می‌کند.
+    if (values.search !== searchText.trim()) {
+      setSearchText(values.search)
+      setSuggestTyping(false)
+      setSuggestions(null)
+      setSuggestOpen(false)
+      setActiveIndex(-1)
+    }
   }
 
   // جست‌وجو ۴۰۰ میلی‌ثانیه بعد از آخرین تایپ اعمال می‌شود (Enter فوراً اعمال می‌کند)
