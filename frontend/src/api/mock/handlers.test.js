@@ -1,8 +1,8 @@
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import { parseApiError } from '../../utils/errors.js'
 import { clearTokens, setTokens } from '../tokens.js'
 import * as mock from './handlers.js'
-import { resources, subscriptions, users } from './data.js'
+import { categories, grants, plans, resources, subscriptions, tags, users } from './data.js'
 
 const failure = async (run) => {
   try {
@@ -26,7 +26,7 @@ describe('mock: فهرست منابع (مطابق قرارداد)', () => {
     expect(data.next).toContain('page=2')
     expect(data.results).toHaveLength(10)
     expect(Object.keys(data.results[0]).sort()).toEqual(
-      ['access_policy', 'access_status', 'authors', 'calendar', 'categories', 'file_type', 'id', 'language', 'publication_year', 'status', 'title'].sort(),
+      ['access_policy', 'access_status', 'authors', 'calendar', 'categories', 'file_type', 'id', 'language', 'publication_year', 'status', 'tags', 'title'].sort(),
     )
   })
 
@@ -1083,6 +1083,230 @@ describe('mock: فهرست منابع پنل', () => {
       expect((await failure(() => mock.requestExtraction(target.id, 999999))).status).toBe(404)
     } finally {
       target.files = initialFiles
+      clearTokens()
+    }
+  })
+})
+
+describe('mock: دسته‌بندی و برچسب (بخش ۱ قرارداد ۲.۱)', () => {
+  beforeEach(() => clearTokens())
+
+  it('جست‌وجوی عمومی برچسب: آرایه ساده، مرتب، حداکثر ۵۰', async () => {
+    const list = await mock.listTags({})
+    expect(Array.isArray(list)).toBe(true)
+    expect(list.length).toBeGreaterThan(0)
+    expect(Object.keys(list[0]).sort()).toEqual(['id', 'name'])
+    const names = list.map((tag) => tag.name)
+    expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b, 'fa')))
+    expect((await mock.listTags({ search: 'آموزش' })).map((tag) => tag.name)).toContain('آموزشی')
+    expect(await mock.listTags({ search: 'ناموجود' })).toEqual([])
+  })
+
+  it('پنل دسته و برچسب فقط برای مدیر است', async () => {
+    expect((await failure(() => mock.listPanelCategories())).status).toBe(401)
+    expect((await failure(() => mock.listPanelTags())).status).toBe(401)
+    await loginAs('librarian', 'lib12345')
+    expect((await failure(() => mock.listPanelCategories())).status).toBe(403)
+    expect((await failure(() => mock.listPanelTags())).status).toBe(403)
+    expect((await failure(() => mock.createPanelCategory({ name: 'x' }))).status).toBe(403)
+    await loginAs('user', 'user1234')
+    expect((await failure(() => mock.listPanelTags())).status).toBe(403)
+    clearTokens()
+  })
+
+  it('درخت و شمارش‌ها: parent آبجکت، children_count و resources_count مستقیم', async () => {
+    await loginAs('admin', 'admin1234')
+    const data = await mock.listPanelCategories({ page_size: 50 })
+    expect(data.count).toBe(categories.length)
+    const byName = Object.fromEntries(data.results.map((row) => [row.name, row]))
+    expect(byName['رمان'].parent).toEqual({ id: 1, name: 'ادبیات' })
+    expect(byName['ادبیات'].parent).toBeNull()
+    expect(byName['ادبیات'].children_count).toBeGreaterThanOrEqual(2)
+    // شمارش منابع فقط مستقیم است؛ منبعی که در «رمان» است در شمارش «ادبیات» نمی‌آید
+    expect(byName['ادبیات'].resources_count).toBe(
+      resources.filter((r) => !r.is_deleted && r.categories.some((c) => c.id === 1)).length,
+    )
+    const tagsPage = await mock.listPanelTags({ page_size: 50 })
+    expect(tagsPage.results.every((row) => Object.keys(row).sort().join(',') === 'id,name,resources_count')).toBe(true)
+    clearTokens()
+  })
+
+  it('نام تکراری با هر املا زیر name و عمق/حلقه زیر parent_id رد می‌شود', async () => {
+    await loginAs('admin', 'admin1234')
+    const added = []
+    const created = await mock.createPanelCategory({ name: 'کتاب آزمون' })
+    added.push(created)
+    expect(created.name).toBe('کتاب آزمون')
+    for (const name of ['کتاب آزمون', 'كتاب آزمون', 'ک‌تاب آزمون', '  کتاب آزمون  ']) {
+      const err = await failure(() => mock.createPanelCategory({ name }))
+      expect(err.status).toBe(400)
+      expect(err.fieldErrors.name).toBeTruthy()
+    }
+    for (const name of ['', '   ', 'x'.repeat(101), '\u200c']) {
+      const err = await failure(() => mock.createPanelCategory({ name }))
+      expect(err.status).toBe(400)
+      expect(err.fieldErrors.name).toBeTruthy()
+    }
+
+    const root = await mock.createPanelCategory({ name: 'سطح یک آزمون' })
+    const child = await mock.createPanelCategory({ name: 'سطح دو آزمون', parent_id: root.id })
+    const grand = await mock.createPanelCategory({ name: 'سطح سه آزمون', parent_id: child.id })
+    added.push(root, child, grand)
+    const deep = await failure(() => mock.createPanelCategory({ name: 'سطح چهار آزمون', parent_id: grand.id }))
+    expect(deep.status).toBe(400)
+    expect(deep.fieldErrors.parent_id).toBeTruthy()
+    const missing = await failure(() => mock.createPanelCategory({ name: 'بی‌والد آزمون', parent_id: 999999 }))
+    expect(missing.fieldErrors.parent_id).toBeTruthy()
+    const cycle = await failure(() => mock.updatePanelCategory(root.id, { parent_id: grand.id }))
+    expect(cycle.status).toBe(400)
+    expect(cycle.fieldErrors.parent_id).toBeTruthy()
+    expect((await mock.updatePanelCategory(child.id, { parent_id: null })).parent).toBeNull()
+    try {
+      for (const cat of [...added].reverse()) await mock.deletePanelCategory(cat.id)
+    } finally {
+      clearTokens()
+    }
+  })
+
+  it('حذف دسته‌ی در حال استفاده ۴۰۹ in_use با usage کامل می‌دهد و پیوندها را نگه می‌دارد', async () => {
+    await loginAs('admin', 'admin1234')
+    const parent = await mock.createPanelCategory({ name: 'والد در استفاده' })
+    const child = await mock.createPanelCategory({ name: 'فرزند در استفاده', parent_id: parent.id })
+    const tag = await mock.createPanelTag({ name: 'برچسب آزمون حذف' })
+    expect(tag.resources_count).toBe(0)
+
+    try {
+      // فرزند
+      const withChild = await failure(() => mock.deletePanelCategory(parent.id))
+      expect(withChild.status).toBe(409)
+      expect(withChild.code).toBe('in_use')
+      expect(withChild.data.usage).toEqual({
+        children: 1, resources: 0, plans: 0, grants: 0, librarians: 0,
+      })
+
+      // منبع، طرح، مجوز فعال
+      const resource = resources.find((item) => !item.is_deleted)
+      resource.categories.push({ id: child.id, name: child.name })
+      const planIndex = plans.length
+      plans.push({ id: 99, name: 'طرح آزمون', is_active: true, category_ids: [child.id], resource_ids: [] })
+      grants.push({
+        id: 999, user_id: 3, group_id: null, resource_id: null, category_id: child.id,
+        operation: 'read', valid_from: null, valid_until: null, revoked_at: null,
+        granted_by: 1, created_at: new Date().toISOString(),
+      })
+      try {
+        const inUse = await failure(() => mock.deletePanelCategory(child.id))
+        expect(inUse.status).toBe(409)
+        expect(inUse.code).toBe('in_use')
+        expect(inUse.data.usage).toEqual({
+          children: 0, resources: 1, plans: 1, grants: 1, librarians: 0,
+        })
+        expect(Object.keys(inUse.data.usage).sort()).toEqual(
+          ['children', 'grants', 'librarians', 'plans', 'resources'],
+        )
+      } finally {
+        resource.categories = resource.categories.filter((item) => item.id !== child.id)
+        plans.splice(planIndex, 1)
+        grants.pop()
+      }
+
+      // حذف بدون وابستگی موفق است
+      await mock.deletePanelCategory(child.id)
+      await mock.deletePanelCategory(parent.id)
+      expect(categories.some((item) => item.id === parent.id || item.id === child.id)).toBe(false)
+    } finally {
+      await mock.deletePanelTag(tag.id)
+      clearTokens()
+    }
+  })
+
+  it('حذف دسته با منبع حذف‌شده یا مجوز لغوشده مجاز است', async () => {
+    await loginAs('admin', 'admin1234')
+    const cat = await mock.createPanelCategory({ name: 'دسته با وابستگی غیرفعال' })
+    const resource = resources.find((item) => !item.is_deleted)
+    const before = resource.categories.slice()
+    try {
+      resource.categories.push({ id: cat.id, name: cat.name })
+      resource.is_deleted = true
+      const grant = {
+        id: 998, user_id: 3, group_id: null, resource_id: null, category_id: cat.id,
+        operation: 'read', valid_from: null, valid_until: null, revoked_at: new Date().toISOString(),
+        granted_by: 1, created_at: new Date().toISOString(),
+      }
+      grants.push(grant)
+      await mock.deletePanelCategory(cat.id)
+      expect(categories.some((item) => item.id === cat.id)).toBe(false)
+      expect(resource.categories.some((item) => item.id === cat.id)).toBe(false)
+      expect(grants.some((item) => item.id === grant.id)).toBe(false)
+    } finally {
+      resource.is_deleted = false
+      resource.categories = before
+      clearTokens()
+    }
+  })
+
+  it('برچسب: شمارش منابع حذف‌نشده و حذف پیوند از همه‌ی منابع', async () => {
+    await loginAs('admin', 'admin1234')
+    const tag = await mock.createPanelTag({ name: 'برچسب آزمون پیوند' })
+    const live = resources.find((item) => !item.is_deleted)
+    const gone = resources.find((item) => item.id !== live.id)
+    const beforeLive = live.tag_ids.slice()
+    const beforeGone = gone.tag_ids.slice()
+    const goneDeleted = gone.is_deleted
+    try {
+      live.tag_ids.push(tag.id)
+      gone.is_deleted = true
+      gone.tag_ids.push(tag.id)
+
+      const rows = await mock.listPanelTags({ page_size: 50 })
+      const row = rows.results.find((item) => item.id === tag.id)
+      expect(row.resources_count).toBe(1)
+      const dup = await failure(() => mock.createPanelTag({ name: 'برچسب آزمون پيوند' }))
+      expect(dup.fieldErrors.name).toBeTruthy()
+      await mock.updatePanelTag(tag.id, { name: 'برچسب آزمون تغییر' })
+      await mock.deletePanelTag(tag.id)
+      expect(tags.some((item) => item.id === tag.id)).toBe(false)
+      expect(live.tag_ids).not.toContain(tag.id)
+      expect(gone.tag_ids).not.toContain(tag.id)
+    } finally {
+      live.tag_ids = beforeLive
+      gone.is_deleted = goneDeleted
+      gone.tag_ids = beforeGone
+      clearTokens()
+    }
+  })
+
+  it('برچسب منبع: tag_ids در ساخت/ویرایش، خطای شناسه ناموجود و فیلتر tag با «یا»', async () => {
+    await loginAs('librarian', 'lib12345')
+    const created = await mock.createResource({ title: 'کتاب برچسب آزمون', tag_ids: [2, 1] })
+    try {
+      expect(created.tags).toEqual([
+        { id: 1, name: 'آموزشی' },
+        { id: 2, name: 'تاریخی' },
+      ])
+      const bad = await failure(() => mock.createResource({ title: 'نامعتبر', tag_ids: [999999] }))
+      expect(bad.status).toBe(400)
+      expect(bad.fieldErrors.tag_ids).toBeTruthy()
+
+      const updated = await mock.updateResource(created.id, { tag_ids: [2], updated_at: created.updated_at })
+      expect(updated.tags).toEqual([{ id: 2, name: 'تاریخی' }])
+      const kept = await mock.updateResource(created.id, { title: 'کتاب برچسب آزمون ۲', updated_at: updated.updated_at })
+      expect(kept.tags).toEqual([{ id: 2, name: 'تاریخی' }])
+      const cleared = await mock.updateResource(created.id, { tag_ids: [], updated_at: kept.updated_at })
+      expect(cleared.tags).toEqual([])
+
+      const byTag = await mock.listResources({ tag: 2, page_size: 50 })
+      expect(byTag.results.every((item) => item.tags.some((tag) => tag.id === 2))).toBe(true)
+      const either = await mock.listResources({ tag: [1, 2], page_size: 50 })
+      const only1 = await mock.listResources({ tag: 1, page_size: 50 })
+      const only2 = await mock.listResources({ tag: 2, page_size: 50 })
+      expect(new Set(either.results.map((item) => item.id))).toEqual(
+        new Set([...only1.results, ...only2.results].map((item) => item.id)),
+      )
+      expect((await failure(() => mock.listResources({ tag: 'abc' }))).fieldErrors.tag).toBeTruthy()
+    } finally {
+      const index = resources.findIndex((item) => item.id === created.id)
+      if (index >= 0) resources.splice(index, 1)
       clearTokens()
     }
   })

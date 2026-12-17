@@ -15,6 +15,8 @@ import Dashboard from "./pages/Dashboard.jsx";
 import Account from "./pages/Account.jsx";
 import Grants from "./pages/Grants.jsx";
 import Users from "./pages/Users.jsx";
+import Categories from "./pages/Categories.jsx";
+import Tags from "./pages/Tags.jsx";
 
 export default function App() {
   return (
@@ -38,6 +40,8 @@ export default function App() {
               <Route path="users" element={<Users />} />
               <Route path="grants" element={<Grants />} />
               <Route path="activity" element={<Activity />} />
+              <Route path="categories" element={<Categories />} />
+              <Route path="tags" element={<Tags />} />
             </Route>
           </Route>
         </Route>

@@ -12,6 +12,8 @@ from .extraction_views import request_extraction
 from .panel_views import PanelResourceList
 from .taxonomy_views import CategoryPanelViewSet, TagLookupViewSet, TagPanelViewSet
 from .delivery_views import ResourceDownloadView, ResourcePreviewView, ResourceReadView
+from .reports_views import report_overview, report_top_resources
+from .suggest_views import resource_suggest
 
 
 
@@ -28,7 +30,9 @@ router.register("tags", TagLookupViewSet, basename="tag")
 router.register("panel/categories", CategoryPanelViewSet, basename="panel-category")
 router.register("panel/tags", TagPanelViewSet, basename="panel-tag")
 
-urlpatterns = router.urls + [
+urlpatterns = [
+    path("resources/suggest/", resource_suggest, name="resource-suggest"),
+] + router.urls + [
     path("panel/resources/", PanelResourceList.as_view(), name="panel-resource-list"),
     path(
         "grants/<int:pk>/",
@@ -48,4 +52,6 @@ urlpatterns = router.urls + [
     path("resources/<uuid:resource_id>/read/", ResourceReadView.as_view(), name="resource-read"),
     path("resources/<uuid:resource_id>/download/", ResourceDownloadView.as_view(), name="resource-download"),
     path("resources/<uuid:resource_id>/preview/", ResourcePreviewView.as_view(), name="resource-preview"),
+    path("reports/overview/", report_overview, name="report-overview"),
+    path("reports/top-resources/", report_top_resources, name="report-top-resources"),
 ]
