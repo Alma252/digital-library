@@ -61,6 +61,7 @@ export const ACTIVITY_ACTION_LABELS = {
   'user.change_role': 'تغییر نقش کاربر',
   'user.deactivate': 'غیرفعال‌کردن کاربر',
   'user.activate': 'فعال‌کردن کاربر',
+  'user.scope_update': 'تغییر حدود اختیار کتابدار',
   'plan.create': 'ساخت طرح',
   'plan.update': 'ویرایش طرح',
   'subscription.activate': 'فعال‌سازی اشتراک',

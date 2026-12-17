@@ -87,8 +87,11 @@ function ErrorState({ error, onRetry }) {
   )
 }
 
-function actionErrorMessage(error) {
+function actionErrorMessage(error, action) {
   const parsed = parseApiError(error)
+  if (parsed.status === 403 && action !== 'delete') {
+    return 'این منبع در محدوده‌ی مدیریت شما نیست.'
+  }
   const details = [...parsed.formErrors, ...Object.values(parsed.fieldErrors)].filter(Boolean)
   return details.length ? details.join(' ') : parsed.message
 }
@@ -178,7 +181,7 @@ export default function AdminResourceList() {
       setPending(null)
       reload()
     } catch (error) {
-      setActionError(actionErrorMessage(error))
+      setActionError(actionErrorMessage(error, pending.action))
     } finally {
       setBusy(false)
     }
@@ -195,7 +198,7 @@ export default function AdminResourceList() {
       setNotice(`استخراج متن فایل «${file.original_name}» دوباره در صف قرار گرفت.`)
       reload()
     } catch (error) {
-      setActionError(actionErrorMessage(error))
+      setActionError(actionErrorMessage(error, 'extract'))
     } finally {
       setExtracting(null)
     }
@@ -260,8 +263,10 @@ export default function AdminResourceList() {
               </thead>
               <tbody>
                 {data.results.map((resource) => {
-                  const canPublish = ['draft', 'archived'].includes(resource.status)
-                  const canArchive = resource.status === 'published'
+                  // can_manage از سرور می‌آید؛ نبودنش در نسخه‌ی قدیمی‌تر سرور یعنی رفتار قبلی حفظ شود.
+                  const canManage = resource.can_manage ?? true
+                  const canPublish = canManage && ['draft', 'archived'].includes(resource.status)
+                  const canArchive = canManage && resource.status === 'published'
                   const canDelete = user?.role === 'admin'
                   const authors = resource.authors.map((author) => author.name).join('، ')
 
@@ -301,14 +306,16 @@ export default function AdminResourceList() {
                                       file.extraction_status || 'pending',
                                     )}
                                   </span>
-                                  <button
-                                    type="button"
-                                    className="btn btn--ghost btn--sm"
-                                    onClick={() => retryExtraction(resource, file)}
-                                    disabled={busy || extracting === key}
-                                  >
-                                    {extracting === key ? 'در حال ارسال…' : 'اجرای دوباره'}
-                                  </button>
+                                  {canManage && (
+                                    <button
+                                      type="button"
+                                      className="btn btn--ghost btn--sm"
+                                      onClick={() => retryExtraction(resource, file)}
+                                      disabled={busy || extracting === key}
+                                    >
+                                      {extracting === key ? 'در حال ارسال…' : 'اجرای دوباره'}
+                                    </button>
+                                  )}
                                 </div>
                               )
                             })}
@@ -317,13 +324,15 @@ export default function AdminResourceList() {
                       </td>
                       <td>
                         <div className="panel-row-actions">
-                          <Link
-                            className="btn btn--ghost btn--sm"
-                            to={`/resources/${resource.id}/edit`}
-                            aria-label={`ویرایش «${resource.title}»`}
-                          >
-                            ویرایش
-                          </Link>
+                          {canManage && (
+                            <Link
+                              className="btn btn--ghost btn--sm"
+                              to={`/resources/${resource.id}/edit`}
+                              aria-label={`ویرایش «${resource.title}»`}
+                            >
+                              ویرایش
+                            </Link>
+                          )}
                           {canPublish && (
                             <button
                               type="button"

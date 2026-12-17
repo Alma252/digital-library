@@ -15,10 +15,12 @@ const api = vi.hoisted(() => ({
 
 vi.mock('../api/resources.js', () => api)
 
+const auth = vi.hoisted(() => ({
+  user: { id: 1, username: 'admin', role: 'admin' },
+}))
+
 vi.mock('../context/useAuth.js', () => ({
-  useAuth: () => ({
-    user: { id: 1, username: 'admin', role: 'admin' },
-  }),
+  useAuth: () => ({ user: auth.user }),
 }))
 
 import ResourceForm from './ResourceForm.jsx'
@@ -401,5 +403,111 @@ describe('ResourceForm similar warning (F9)', () => {
     await user.type(screen.getByLabelText('عنوان *'), 'کتاب')
 
     expect(await screen.findByText('بررسی مشابه ممکن نشد.')).toBeInTheDocument()
+  })
+})
+
+describe('ResourceForm librarian scope (F15)', () => {
+  const scopedUser = {
+    id: 7,
+    username: 'librarian_scoped',
+    role: 'librarian',
+    scope_restricted: true,
+    scope_categories: [{ id: 1, name: 'ادبیات' }],
+  }
+  const categoryRows = [
+    { id: 1, name: 'ادبیات', parent: null },
+    { id: 2, name: 'تاریخ', parent: null },
+    { id: 6, name: 'رمان', parent: 1 },
+  ]
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    auth.user = { id: 1, username: 'admin', role: 'admin' }
+    api.listAuthors.mockResolvedValue([])
+    api.listCategories.mockResolvedValue(categoryRows)
+    api.getResource.mockResolvedValue({ ...existingResource, can_manage: true })
+    api.createResource.mockResolvedValue({ id: '456' })
+    api.updateResource.mockResolvedValue({ id: '123' })
+    api.uploadResourceFile.mockResolvedValue({})
+    api.listSimilarResources.mockResolvedValue({ title_matches: [], isbn_matches: [] })
+  })
+
+  it('برای کتابدار محدود فقط داخل محدوده (و نوادگان) قابل انتخاب است و دسته‌ی قبلی بیرونی می‌ماند', async () => {
+    auth.user = scopedUser
+    api.getResource.mockResolvedValue({
+      ...existingResource,
+      categories: [
+        { id: 1, name: 'ادبیات' },
+        { id: 2, name: 'تاریخ' },
+      ],
+      can_manage: true,
+    })
+    const user = userEvent.setup()
+    renderForm('/resources/123/edit')
+    await screen.findByRole('heading', { name: 'ویرایش منبع' })
+
+    expect(screen.getByRole('checkbox', { name: 'ادبیات' })).toBeEnabled()
+    expect(screen.getByRole('checkbox', { name: 'ادبیات' })).toBeChecked()
+    expect(screen.getByRole('checkbox', { name: 'رمان' })).toBeEnabled()
+    expect(screen.getByRole('checkbox', { name: 'رمان' })).not.toBeChecked()
+    const outside = screen.getByRole('checkbox', { name: /تاریخ/ })
+    expect(outside).toBeEnabled()
+    expect(outside).toBeChecked()
+    expect(screen.getByText(/خارج از محدوده/)).toBeInTheDocument()
+
+    await user.click(screen.getByRole('checkbox', { name: 'رمان' }))
+    await user.click(screen.getByRole('button', { name: 'ذخیره تغییرات' }))
+    await waitFor(() =>
+      expect(api.updateResource).toHaveBeenCalledWith('123', {
+        category_ids: [1, 2, 6],
+        updated_at: existingResource.updated_at,
+      }),
+    )
+  })
+
+  it('در ساخت منبع، دسته‌ی بیرون محدوده غیرفعال است', async () => {
+    auth.user = scopedUser
+    const user = userEvent.setup()
+    renderForm('/resources/new')
+    await screen.findByRole('heading', { name: 'ثبت منبع جدید' })
+
+    expect(screen.getByRole('checkbox', { name: 'ادبیات' })).toBeEnabled()
+    expect(screen.getByRole('checkbox', { name: 'رمان' })).toBeEnabled()
+    expect(screen.getByRole('checkbox', { name: 'تاریخ' })).toBeDisabled()
+
+    await user.type(screen.getByLabelText('عنوان *'), 'منبع محدوده')
+    await user.click(screen.getByRole('checkbox', { name: 'ادبیات' }))
+    await user.click(screen.getByRole('checkbox', { name: 'رمان' }))
+    await user.click(screen.getByRole('button', { name: 'ثبت منبع' }))
+    await waitFor(() =>
+      expect(api.createResource).toHaveBeenCalledWith(
+        expect.objectContaining({ title: 'منبع محدوده', category_ids: [1, 6] }),
+      ),
+    )
+  })
+
+  it('منبعی که مدیریت نمی‌شود فرم ندارد و پیام ۴۰۳ نشان می‌دهد', async () => {
+    auth.user = scopedUser
+    api.getResource.mockResolvedValue({ ...existingResource, can_manage: false })
+    renderForm('/resources/123/edit')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('این منبع در محدوده‌ی مدیریت شما نیست.')
+    expect(screen.queryByLabelText('عنوان *')).not.toBeInTheDocument()
+  })
+
+  it('خطای ۴۰۳ در ذخیره، پیام محدوده‌ی مدیریت را نشان می‌دهد', async () => {
+    api.updateResource.mockRejectedValueOnce({
+      response: {
+        status: 403,
+        data: { code: 'forbidden', message: 'شما مجوز این عملیات را ندارید.' },
+      },
+    })
+    const user = userEvent.setup()
+    renderForm('/resources/123/edit')
+    await screen.findByRole('heading', { name: 'ویرایش منبع' })
+    await user.type(screen.getByLabelText('عنوان *'), ' ویرایش')
+    await user.click(screen.getByRole('button', { name: 'ذخیره تغییرات' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('این منبع در محدوده‌ی مدیریت شما نیست.')
   })
 })

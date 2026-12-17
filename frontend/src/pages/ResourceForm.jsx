@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { createResource, getResource, listAuthors, listCategories, listSimilarResources, updateResource, uploadResourceFile } from '../api/resources.js'
 import ResourceFileField from '../components/ResourceFileField.jsx'
 import { useAuth } from '../context/useAuth.js'
+import { buildCategoryTree, expandCategoryIds, flattenCategoryTree } from '../utils/categoryTree.js'
 import { parseApiError } from '../utils/errors.js'
 import { ALLOWED_EXTENSIONS } from '../utils/uploadConfig.js'
 import { describeUploadError } from '../utils/uploadErrors.js'
@@ -82,6 +83,7 @@ export default function ResourceForm() {
   const [savedWarnings, setSavedWarnings] = useState(
     Array.isArray(location.state?.warnings) ? location.state.warnings : [],
   )
+  const [notManageable, setNotManageable] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -98,6 +100,7 @@ export default function ResourceForm() {
         const initial = resource ? resourceValues(resource) : EMPTY
         setOriginal(initial)
         setValues(initial)
+        setNotManageable(Boolean(resource && resource.can_manage === false))
         setNeedsReload(false)
         setConflictingFields([])
       })
@@ -152,6 +155,21 @@ export default function ResourceForm() {
 
   const selectedAuthors = useMemo(() => new Set(values.author_ids), [values.author_ids])
   const selectedCategories = useMemo(() => new Set(values.category_ids), [values.category_ids])
+  const originalCategoryIds = useMemo(() => new Set(original.category_ids), [original.category_ids])
+  const categoryOptions = useMemo(
+    () => flattenCategoryTree(buildCategoryTree(categories)),
+    [categories],
+  )
+  // محدوده‌ی کتابدار محدودشده: دسته‌های انتخابی + نوادگان. null یعنی بدون محدودیت.
+  const scopeCategoryIds = useMemo(() => {
+    if (user?.scope_restricted !== true) return null
+    const direct = (user.scope_categories || []).map((category) => category.id)
+    return expandCategoryIds(direct, categories)
+  }, [user, categories])
+  const categoryDisabled = (categoryId) =>
+    scopeCategoryIds !== null &&
+    !scopeCategoryIds.has(categoryId) &&
+    !originalCategoryIds.has(categoryId)
 
   function update(name, value) {
     setValues((current) => ({ ...current, [name]: value }))
@@ -212,6 +230,7 @@ export default function ResourceForm() {
       }
       setValues(merged)
       setOriginal(serverValues)
+      setNotManageable(Boolean(latest && latest.can_manage === false))
       setUpdatedAt(latest.updated_at)
       setCurrentFiles(latest.files || [])
       setConflictingFields(conflicts)
@@ -288,7 +307,11 @@ export default function ResourceForm() {
       const parsed = parseApiError(error)
       if (editing && parsed.status === 409 && parsed.code === 'edit_conflict') setNeedsReload(true)
       setErrors(parsed.fieldErrors || {})
-      setFormError(parsed.message || 'ذخیره اطلاعات انجام نشد. ورودی‌ها را بررسی کنید.')
+      if (parsed.status === 403) {
+        setFormError('این منبع در محدوده‌ی مدیریت شما نیست.')
+      } else {
+        setFormError(parsed.message || 'ذخیره اطلاعات انجام نشد. ورودی‌ها را بررسی کنید.')
+      }
       setSaving(false)
       return
     }
@@ -322,6 +345,15 @@ export default function ResourceForm() {
 
   if (!allowed) return <section><h1>دسترسی غیرمجاز</h1><p>ثبت و ویرایش منابع فقط برای کتابدار و مدیر فعال است.</p><Link to="/">بازگشت به فهرست</Link></section>
   if (loading) return <p role="status" className="page-status">در حال دریافت اطلاعات فرم…</p>
+  if (notManageable) {
+    return (
+      <section className="resource-form-page">
+        <Link to={`/resources/${id}`}>بازگشت</Link>
+        <h1>ویرایش منبع</h1>
+        <p className="form-alert" role="alert">این منبع در محدوده‌ی مدیریت شما نیست.</p>
+      </section>
+    )
+  }
 
   return (
     <section className="resource-form-page">
@@ -381,8 +413,35 @@ export default function ResourceForm() {
         </fieldset>
         <fieldset className="field resource-form__choices">
           <legend className="field__label">دسته‌بندی‌ها</legend>
-          {categories.map((category) => <label key={category.id}><input type="checkbox" checked={selectedCategories.has(category.id)} onChange={() => toggle('category_ids', selectedCategories, category.id)} /> {category.name}</label>)}
+          {scopeCategoryIds !== null && (
+            <p className="field__hint">
+              فقط دسته‌های داخل محدوده‌ی شما قابل انتخاب‌اند. دسته‌های بیرون از محدوده که از قبل روی
+              منبع بوده‌اند می‌مانند و می‌توانید حذفشان کنید.
+            </p>
+          )}
+          {categoryOptions.map((category) => {
+            const disabled = categoryDisabled(category.id)
+            const existingOutside = scopeCategoryIds !== null &&
+              !scopeCategoryIds.has(category.id) &&
+              originalCategoryIds.has(category.id)
+            return (
+              <label
+                key={category.id}
+                style={{ marginInlineStart: `${category.depth * 18}px` }}
+              >
+                <input
+                  type="checkbox"
+                  checked={selectedCategories.has(category.id)}
+                  disabled={disabled}
+                  onChange={() => toggle('category_ids', selectedCategories, category.id)}
+                />
+                {category.name}
+                {existingOutside && <span className="field__hint"> (خارج از محدوده)</span>}
+              </label>
+            )
+          })}
           {categories.length === 0 && <span>دسته‌بندی‌ای ثبت نشده است.</span>}
+          {errors.category_ids && <p className="field__error">{errors.category_ids}</p>}
         </fieldset>
         <div className="field">
           <label className="field__label" htmlFor="resource-language">زبان</label>

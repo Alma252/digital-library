@@ -12,14 +12,25 @@ export const users = [
   { id: 5, username: 'restricted_demo', email: 'restricted_demo@example.com', password: 'demo1234', role: 'user', is_active: true, date_joined: '2026-10-07T08:00:00Z', last_login: null },
   // حساب superuser مثل بک‌اند با نقش admin نمایش داده می‌شود و از مسیر /users/ تغییرپذیر نیست
   { id: 6, username: 'superadmin', email: 'superadmin@example.com', password: 'super12345', role: 'admin', is_active: true, is_superuser: true, date_joined: '2026-08-20T08:00:00Z', last_login: '2026-12-01T08:00:00Z' },
+  // کتابدار محدودشده به دسته‌ی «ادبیات» (و زیرشاخه‌هایش)؛ کتابدار id 2 بدون محدودیت است.
+  { id: 7, username: 'librarian_scoped', email: 'librarian_scoped@example.com', password: 'lib12345', role: 'librarian', is_active: true, date_joined: '2026-09-06T08:00:00Z', last_login: '2026-12-09T08:00:00Z' },
+]
+
+// محدوده‌ی مدیریت کتابدار (بخش ۵ قرارداد ۲.۱). نبودن ردیف یعنی بدون محدودیت.
+export const librarianScopes = [
+  { user_id: 7, category_ids: [1] },
 ]
 
 export const categories = [
-  { id: 1, name: 'ادبیات' },
-  { id: 2, name: 'تاریخ' },
-  { id: 3, name: 'علوم کامپیوتر' },
-  { id: 4, name: 'فلسفه' },
-  { id: 5, name: 'علوم پایه' },
+  { id: 1, name: 'ادبیات', parent: null },
+  { id: 2, name: 'تاریخ', parent: null },
+  { id: 3, name: 'علوم کامپیوتر', parent: null },
+  { id: 4, name: 'فلسفه', parent: null },
+  { id: 5, name: 'علوم پایه', parent: null },
+  { id: 6, name: 'رمان', parent: 1 },
+  { id: 7, name: 'شعر', parent: 1 },
+  { id: 8, name: 'تاریخ معاصر', parent: 2 },
+  { id: 9, name: 'هوش مصنوعی', parent: 3 },
 ]
 
 export const authors = [
@@ -32,6 +43,7 @@ export const authors = [
 ]
 
 const catById = (id) => categories.find((c) => c.id === id)
+const categoryRef = (category) => (category ? { id: category.id, name: category.name } : null)
 const authorsByIds = (ids) => ids.map((id) => authors.find((a) => a.id === id))
 
 // access_policy (قرارداد ۱.۴): public، registered، subscription، restricted، confidential
@@ -67,7 +79,7 @@ function build(index) {
     publication_year: year + round,
     calendar,
     language,
-    categories: categoryIds.map(catById),
+    categories: categoryIds.map(catById).map(categoryRef).filter(Boolean),
     keywords: 'کلیدواژه، نمونه',
     description: 'خلاصه‌ای از محتوای این منبع. این متن ساختگی است.',
     isbn: '',
