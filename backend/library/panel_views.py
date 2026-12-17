@@ -8,6 +8,7 @@ from rest_framework.permissions import IsAuthenticated
 
 from users.permissions import IsLibrarianOrAdmin
 
+from . import access
 from .models import Author, FileVersion, Resource, ResourceFile, Tag
 from .search import SEARCH_CONFIG, build_search_query
 from .serializers import AuthorSerializer, TagSerializer
@@ -91,6 +92,7 @@ class PanelResourceList(ListAPIView):
             is_deleted=False,
             **{name: params[name] for name in ("status", "access_policy", "language") if params.get(name)},
         )
+        queryset = queryset.filter(access.manageable_filter_q(self.request.user)).distinct()
 
         category_values = self.request.query_params.getlist("category")
         if category_values:

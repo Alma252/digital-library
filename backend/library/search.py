@@ -89,6 +89,8 @@ def operation_q(ctx, operations):
         q |= Q(id__in=resource_ids)
     if category_ids:
         q |= Q(categories__id__in=category_ids)
+    if ctx.is_scoped:
+        q |= access.manageable_q(ctx)
     return q
 
 

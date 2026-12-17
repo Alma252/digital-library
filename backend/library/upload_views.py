@@ -12,6 +12,7 @@ from rest_framework.response import Response
 
 from users.permissions import IsLibrarianOrAdmin
 
+from . import access
 from .file_storage import store_uploaded_file
 from .models import FileVersion, Resource, ResourceFile
 
@@ -31,7 +32,7 @@ class DuplicateFile(APIException):
 @parser_classes([MultiPartParser, FormParser])
 def upload_resource_file(request, resource_id):
     resources = Resource.objects.filter(is_deleted=False)
-    get_object_or_404(resources, pk=resource_id)
+    access.require_manageable(request, get_object_or_404(resources, pk=resource_id))
 
     uploaded_file = request.FILES.get("file")
     if uploaded_file is None:
@@ -50,6 +51,7 @@ def upload_resource_file(request, resource_id):
 
             # Also serialize different uploads targeting the same resource.
             resource = get_object_or_404(resources.select_for_update(), pk=resource_id)
+            access.require_manageable(request, resource)
             duplicate = (
                 FileVersion.objects.filter(sha256=stored["sha256"])
                 .select_related("file")
