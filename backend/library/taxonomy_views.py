@@ -10,7 +10,7 @@ from rest_framework.response import Response
 from users.permissions import IsAdmin
 
 from .audit import log_action
-from .models import AccessGrant, Category, Plan, Resource, Tag
+from .models import AccessGrant, Category, LibrarianScope, Plan, Resource, Tag
 from .serializers import TagSerializer
 from .taxonomy_serializers import (
     CategoryPanelSerializer,
@@ -52,8 +52,7 @@ def _filter_by_name(model, queryset, search):
 
 
 def librarian_scope_count(category):
-    # محدوده‌ی کتابدار در کارت B14 (قدم ۲۴) ساخته می‌شود و این تابع آن‌جا پر می‌شود.
-    return 0
+    return LibrarianScope.objects.filter(categories=category).count()
 
 
 class TagLookupViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):

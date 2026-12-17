@@ -313,3 +313,15 @@ class UsageEvent(models.Model):
             models.Index(fields=["resource", "kind", "created_at"], name="usage_resource_kind_idx"),
             models.Index(fields=["kind", "success", "created_at"], name="usage_kind_success_idx"),
         ]
+
+
+class LibrarianScope(models.Model):
+    """محدوده‌ی مدیریت کتابدار: دسته‌های مجاز (با نوادگان). نبودن ردیف یعنی بدون محدودیت."""
+
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="librarian_scope"
+    )
+    categories = models.ManyToManyField(Category, blank=True, related_name="librarian_scopes")
+
+    def __str__(self):
+        return f"Scope of {self.user_id}"

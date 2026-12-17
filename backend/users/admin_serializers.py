@@ -5,6 +5,8 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import serializers
 from rest_framework.validators import UniqueValidator
 
+from library.models import LibrarianScope
+
 User = get_user_model()
 
 # ساخت یا ارتقا به مدیر از این مسیر ممکن نیست (بخش ۳ قرارداد ۲.۰)
@@ -15,10 +17,19 @@ ROLE_ERROR = {"invalid_choice": "نقش باید librarian یا user باشد؛ 
 class UserAdminSerializer(serializers.ModelSerializer):
     # superuser همیشه admin نمایش داده می‌شود
     role = serializers.CharField(source="effective_role", read_only=True)
+    scope_restricted = serializers.SerializerMethodField()
 
     class Meta:
         model = User
-        fields = ["id", "username", "email", "role", "is_active", "date_joined", "last_login"]
+        fields = [
+            "id", "username", "email", "role", "is_active", "date_joined", "last_login",
+            "scope_restricted",
+        ]
+
+    def get_scope_restricted(self, user):
+        if user.effective_role != "librarian":
+            return None
+        return LibrarianScope.objects.filter(user=user).exists()
 
 
 class UserCreateSerializer(serializers.Serializer):

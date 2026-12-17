@@ -59,15 +59,8 @@ class ResourceViewSet(mixins.ListModelMixin,mixins.RetrieveModelMixin,viewsets.G
 
     def get_queryset(self):
         queryset = Resource.objects.filter(is_deleted=False)
-        user = self.request.user
-
-        role = access.role_of(user)
-
-        if role not in access.ADMIN_ROLES:
-            queryset = queryset.filter(status=Resource.Status.PUBLISHED)
-
         ctx = access.get_access_context(self.request)
-        queryset = queryset.filter(access.visibility_q(ctx)).distinct()
+        queryset = queryset.filter(access.listing_q(ctx)).distinct()
         queryset = queryset.prefetch_related("categories", "authors", "tags")
 
         queryset = queryset.order_by("-created_at", "id")
@@ -127,8 +120,9 @@ class ResourceViewSet(mixins.ListModelMixin,mixins.RetrieveModelMixin,viewsets.G
         response_serializer = ResourceDetailSerializer(
             resource, context=self.get_serializer_context()
         )
+        ctx = access.get_access_context(request)
         return Response(
-            {**response_serializer.data, "warnings": resource_warnings(resource)},
+            {**response_serializer.data, "warnings": resource_warnings(resource, ctx)},
             status=status.HTTP_201_CREATED,
         )
 
@@ -157,13 +151,15 @@ class ResourceViewSet(mixins.ListModelMixin,mixins.RetrieveModelMixin,viewsets.G
         response_serializer = ResourceDetailSerializer(
             resource, context=self.get_serializer_context()
         )
-        return Response({**response_serializer.data, "warnings": resource_warnings(resource)})
+        ctx = access.get_access_context(request)
+        return Response({**response_serializer.data, "warnings": resource_warnings(resource, ctx)})
 
     @action(detail=False, methods=["get"])
     def similar(self, request):
         params = SimilarityParams(data=request.query_params)
         params.is_valid(raise_exception=True)
-        return Response(similar_resources(**params.validated_data))
+        ctx = access.get_access_context(request)
+        return Response(similar_resources(ctx=ctx, **params.validated_data))
 
     def _get_locked_resource(self):
         resource = get_object_or_404(
@@ -172,6 +168,7 @@ class ResourceViewSet(mixins.ListModelMixin,mixins.RetrieveModelMixin,viewsets.G
             is_deleted=False,
         )
         self.check_object_permissions(self.request, resource)
+        access.require_manageable(self.request, resource)
         return resource
 
     @action(detail=True, methods=["post"])
