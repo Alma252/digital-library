@@ -1,6 +1,7 @@
 from rest_framework import serializers
 from rest_framework.exceptions import APIException
 
+from . import access
 from .models import Resource
 from .sql_normalize import PUNCTUATION, WHITESPACE, normalized_expression
 from .text_normalize import normalize_fa
@@ -36,8 +37,10 @@ class EditConflict(APIException):
         self.extra = {"current_updated_at": serializers.DateTimeField().to_representation(current_updated_at)}
 
 
-def similar_resources(title="", isbn="", exclude=None):
+def similar_resources(title="", isbn="", exclude=None, ctx=None):
     resources = Resource.objects.filter(is_deleted=False).order_by("-updated_at", "id")
+    if ctx is not None:
+        resources = resources.filter(access.listing_q(ctx)).distinct()
     if exclude is not None:
         resources = resources.exclude(pk=exclude)
     results = {}
@@ -55,8 +58,8 @@ def similar_resources(title="", isbn="", exclude=None):
     return results
 
 
-def resource_warnings(resource):
-    matches = similar_resources(resource.title, resource.isbn, exclude=resource.pk)
+def resource_warnings(resource, ctx=None):
+    matches = similar_resources(resource.title, resource.isbn, exclude=resource.pk, ctx=ctx)
     return [
         {"code": code, "message": message, "resource_ids": [item["id"] for item in matches[key]]}
         for key, code, message in (

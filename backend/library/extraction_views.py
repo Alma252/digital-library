@@ -2,14 +2,16 @@ from django.db import transaction
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.exceptions import APIException, NotFound
+from rest_framework.generics import get_object_or_404
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from users.permissions import IsLibrarianOrAdmin
 
+from . import access
 from .audit import log_action
 from .extraction import STATUS, is_stale
-from .models import FileVersion
+from .models import FileVersion, Resource
 
 
 class AlreadyProcessing(APIException):
@@ -48,6 +50,8 @@ def requeue_version(resource_id, file_id):
 @permission_classes([IsAuthenticated, IsLibrarianOrAdmin])
 def request_extraction(request, resource_id, file_id):
     """اجرای دوباره‌ی استخراج متن؛ خود پردازش را دستور process_extractions انجام می‌دهد."""
+    resource = get_object_or_404(Resource.objects.filter(is_deleted=False), pk=resource_id)
+    access.require_manageable(request, resource)
     try:
         requeue_version(resource_id, file_id)
     except AlreadyProcessing:

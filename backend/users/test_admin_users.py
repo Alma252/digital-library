@@ -47,7 +47,7 @@ class UserListTests(UserAdminTestBase):
         self.assertEqual(response.data["page_size"], 10)
         item = response.data["results"][0]
         self.assertEqual(
-            set(item), {"id", "username", "email", "role", "is_active", "date_joined", "last_login"})
+            set(item), {"id", "username", "email", "role", "is_active", "date_joined", "last_login", "scope_restricted"})
         self.assertNotIn("password", item)
 
     def test_list_is_newest_first_with_stable_order(self):

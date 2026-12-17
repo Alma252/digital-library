@@ -164,6 +164,26 @@ class ResourceWriteSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(
                 {"calendar": ["با وارد کردن سال انتشار، نوع تقویم الزامی است."]}
             )
+        request = self.context.get("request")
+        if request is not None:
+            ctx = access.get_access_context(request)
+            if "categories" in attrs:
+                error = access.category_scope_error(ctx, [category.pk for category in attrs["categories"]])
+                if error:
+                    raise serializers.ValidationError(error)
+            if self.instance is not None and ctx.is_scoped:
+                if "categories" in attrs:
+                    new_ids = {category.pk for category in attrs["categories"]}
+                else:
+                    new_ids = {category.pk for category in self.instance.categories.all()}
+                still_manageable = (
+                    self.instance.created_by_id == request.user.pk
+                    or bool(ctx.scope_category_ids & new_ids)
+                )
+                if not still_manageable:
+                    raise serializers.ValidationError(
+                        {"category_ids": ["منبع پس از ویرایش باید در محدوده‌ی مجاز شما بماند."]}
+                    )
         return attrs
 
 

@@ -9,6 +9,7 @@ from rest_framework.response import Response
 from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
 
 from library.audit import log_action
+from library.models import LibrarianScope
 from library.views import ResourcePagination
 
 from .admin_serializers import (
@@ -143,6 +144,8 @@ class UserAdminViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
             old_role = target.role
             target.role = new_role
             target.save(update_fields=["role"])
+            if new_role != "librarian":
+                LibrarianScope.objects.filter(user=target).delete()
             log_action(
                 request.user, "user.change_role", "user", target.pk,
                 note=f"{old_role} → {new_role}",

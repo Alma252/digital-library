@@ -2,6 +2,7 @@ from django.contrib import admin
 from .models import Author, Category, Resource, ResourceFile, FileVersion
 from .models import Plan, Subscription, AccessGrant, ActivityLog
 from .models import FileText, SubscriptionOperation, Tag, UsageEvent
+from .models import LibrarianScope
 
 admin.site.register(Author)
 admin.site.register(Category)
@@ -16,6 +17,7 @@ admin.site.register(AccessGrant)
 admin.site.register(Tag)
 admin.site.register(SubscriptionOperation)
 admin.site.register(UsageEvent)
+admin.site.register(LibrarianScope)
 
 
 @admin.register(ActivityLog)
