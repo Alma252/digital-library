@@ -86,6 +86,24 @@ describe('پنل دسته‌بندی (F10)', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   })
 
+  it('در حالت جست‌وجو والدِ خارج از نتایج درست نمایش داده می‌شود و تغییر والد غیرفعال است', async () => {
+    signInAs(1)
+    const user = userEvent.setup()
+    renderPage()
+    await screen.findByText('ادبیات')
+
+    await user.type(screen.getByLabelText('جست‌وجو'), 'شعر')
+    await user.click(screen.getByRole('button', { name: 'جست‌وجو' }))
+    await screen.findByText('شعر معاصر')
+    await user.click(screen.getByRole('button', { name: 'ویرایش شعر' }))
+
+    const parentSelect = screen.getByLabelText('دسته‌ی والد')
+    expect(parentSelect).toBeDisabled()
+    expect(parentSelect).toHaveValue('1')
+    expect(within(parentSelect).getByRole('option', { name: 'ادبیات' })).toBeInTheDocument()
+    expect(screen.getByText('در حالت جست‌وجو تغییر والد غیرفعال است.')).toBeInTheDocument()
+  })
+
   it('حذف دسته‌ی بدون استفاده با تأیید انجام می‌شود', async () => {
     signInAs(1)
     const user = userEvent.setup()

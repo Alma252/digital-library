@@ -70,7 +70,13 @@ export default function ConfirmDialog({
           >
             {busy ? busyLabel : confirmLabel}
           </button>
-          <button type="button" className="btn btn--secondary" ref={cancelRef} onClick={onCancel}>
+          <button
+            type="button"
+            className="btn btn--secondary"
+            ref={cancelRef}
+            disabled={busy}
+            onClick={onCancel}
+          >
             انصراف
           </button>
         </div>

@@ -3,6 +3,8 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { clearTokens, setTokens } from '../api/tokens.js'
+import { tags } from '../api/mock/data.js'
+import { createPanelTag, deletePanelTag } from '../api/mock/handlers.js'
 import Tags from './Tags.jsx'
 
 const signInAs = (id) => setTokens({ access: `mock-access-${id}-1`, refresh: `mock-refresh-${id}` })
@@ -69,5 +71,35 @@ describe('پنل برچسب‌ها (F10)', () => {
 
     expect(await screen.findByText(/برچسب «ادبی» حذف شد/)).toBeInTheDocument()
     await waitFor(() => expect(screen.queryByText('ادبی')).not.toBeInTheDocument())
+  })
+
+  it('حذف تنها برچسب صفحه‌ی آخر به صفحه‌ی قبل برمی‌گردد', async () => {
+    signInAs(1)
+    const createdIds = []
+    try {
+      while (tags.length < 11) {
+        const created = await createPanelTag({ name: `یادداشت آزمون ${tags.length + 1}` })
+        createdIds.push(created.id)
+      }
+      const user = userEvent.setup()
+      renderPage()
+      await screen.findByText('آموزشی')
+
+      await user.click(screen.getByRole('button', { name: 'صفحه ۲' }))
+      const lastTag = await screen.findByText(/یادداشت آزمون/)
+      const tagName = lastTag.textContent
+      const row = lastTag.closest('tr')
+      await user.click(within(row).getByRole('button', { name: `حذف ${tagName}` }))
+      await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'بله، حذف کن' }))
+
+      expect(await screen.findByText(`برچسب «${tagName}» حذف شد.`)).toBeInTheDocument()
+      expect(await screen.findByText('آموزشی')).toBeInTheDocument()
+      expect(screen.queryByText('فهرست برچسب‌ها بارگذاری نشد')).not.toBeInTheDocument()
+    } finally {
+      for (const id of createdIds) {
+        if (tags.some((tag) => tag.id === id)) await deletePanelTag(id)
+      }
+      clearTokens()
+    }
   })
 })

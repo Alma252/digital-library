@@ -168,7 +168,13 @@ export default function Categories() {
   const reload = () => setReloadToken((token) => token + 1)
 
   function openCreate(parent = null) {
-    setForm({ mode: 'create', id: null, name: '', parentId: parent ? String(parent.id) : '' })
+    setForm({
+      mode: 'create',
+      id: null,
+      name: '',
+      parentId: parent ? String(parent.id) : '',
+      parentName: parent ? parent.name : '',
+    })
     setFormError(null)
     setNotice('')
     setActionError(null)
@@ -180,6 +186,7 @@ export default function Categories() {
       id: category.id,
       name: category.name,
       parentId: category.parent ? String(category.parent.id) : '',
+      parentName: category.parent ? category.parent.name : '',
     })
     setFormError(null)
     setNotice('')
@@ -243,6 +250,9 @@ export default function Categories() {
   const fieldErrors = formError?.fieldErrors ?? {}
   const tree = buildTree(rows)
   const blockedIds = form?.mode === 'edit' ? descendantIds(rows, form.id) : new Set()
+  const parentMissing = Boolean(
+    form?.parentId && !rows.some((row) => String(row.id) === String(form.parentId)),
+  )
   const usage = actionError?.code === 'in_use' ? actionError.data?.usage ?? {} : null
 
   return (
@@ -316,9 +326,13 @@ export default function Categories() {
                 className="field__input"
                 value={form.parentId}
                 onChange={(event) => setField('parentId', event.target.value)}
+                disabled={Boolean(search)}
                 aria-invalid={fieldErrors.parent_id ? 'true' : undefined}
               >
                 <option value="">بدون والد (سطح اول)</option>
+                {parentMissing && (
+                  <option value={form.parentId}>{form.parentName || 'والد فعلی'}</option>
+                )}
                 {rows
                   .filter((row) => !blockedIds.has(row.id))
                   .map((row) => (
@@ -330,7 +344,11 @@ export default function Categories() {
               {fieldErrors.parent_id ? (
                 <p className="field__error">{fieldErrors.parent_id}</p>
               ) : (
-                <p className="field__hint">دسته نمی‌تواند والد خودش یا زیردسته‌ی خودش باشد.</p>
+                <p className="field__hint">
+                  {search
+                    ? 'در حالت جست‌وجو تغییر والد غیرفعال است.'
+                    : 'دسته نمی‌تواند والد خودش یا زیردسته‌ی خودش باشد.'}
+                </p>
               )}
             </div>
           </div>

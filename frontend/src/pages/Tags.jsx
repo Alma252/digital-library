@@ -104,7 +104,9 @@ export default function Tags() {
       await deletePanelTag(pending.id)
       setNotice(`برچسب «${pending.name}» حذف شد.`)
       setPending(null)
-      reload()
+      // اگر تنها برچسب صفحه‌ی آخر حذف شد، به صفحه‌ی قبل برگرد تا درخواست بعدی ۴۰۴ نشود.
+      if ((data?.results?.length ?? 0) === 1 && page > 1) setPage(page - 1)
+      else reload()
     } catch (failure) {
       setPending(null)
       setActionError(parseApiError(failure))
