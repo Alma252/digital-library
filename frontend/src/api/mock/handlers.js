@@ -446,6 +446,121 @@ export async function listTags(params = {}) {
     .map(({ id, name }) => ({ id, name }))
 }
 
+// ───────── پیشنهاد عبارت (بخش ۷ قرارداد ۲.۱، عمومی) ─────────
+
+const SUGGEST_WORD_SPLIT = /[\s\u00a0.,;:!?()[\]{}'"«»<>/\\|،؛؟\-–—_]+/
+const SUGGEST_KEYWORD_SPLIT = /[،,;؛\n|]+/
+const SUGGEST_TYPE_ORDER = { title: 0, author: 1, keyword: 2 }
+const SUGGEST_LIMIT_DEFAULT = 5
+const SUGGEST_LIMIT_MAX = 10
+// mock لازم نیست pg_trgm واقعی را پیاده کند؛ چند غلط ثابت و قابل پیش‌بینی کافی است.
+const SUGGEST_CORRECTION_MAP = {
+  تاریح: 'تاریخ',
+  معاسر: 'معاصر',
+}
+
+function suggestWordPairs(text) {
+  const pairs = []
+  for (const piece of String(text || '').split(SUGGEST_WORD_SPLIT)) {
+    if (!piece) continue
+    const norm = normalizeFa(piece)
+    if (norm && /[\p{L}\p{N}]/u.test(norm)) pairs.push({ display: piece, norm })
+  }
+  return pairs
+}
+
+// GET /resources/suggest/?q=&limit= ← عمومی؛ عبارت واردشده هرگز تغییر نمی‌کند.
+export async function suggestResources(params = {}) {
+  await delay(150)
+  const query = String(params.q ?? '').trim()
+  const errors = {}
+  let pairs = []
+  if (query.length < 2 || query.length > 100) {
+    errors.q = ['عبارت باید بین 2 و 100 نویسه باشد.']
+  } else {
+    pairs = suggestWordPairs(query)
+    if (!pairs.length) errors.q = ['عبارت باید حداقل یک کلمه‌ی معتبر داشته باشد.']
+  }
+
+  let limit = SUGGEST_LIMIT_DEFAULT
+  const rawLimit = String(params.limit ?? '').trim()
+  if (rawLimit) {
+    if (/^[0-9]+$/.test(rawLimit) && Number(rawLimit) >= 1) limit = Math.min(Number(rawLimit), SUGGEST_LIMIT_MAX)
+    else errors.limit = ['مقدار limit باید عدد صحیح مثبت باشد.']
+  }
+  if (Object.keys(errors).length) throw validationError(errors)
+
+  // فقط منابعی که همین کاربر می‌تواند ببیند (همان قاعده‌ی canSee)
+  const user = currentUser()
+  const seen = new Set()
+  const entities = []
+  const addEntity = (text, type) => {
+    const clean = String(text || '').trim()
+    const entityPairs = suggestWordPairs(clean)
+    if (!entityPairs.length) return
+    const key = `${type}:${entityPairs.map((pair) => pair.norm).join(' ')}`
+    if (seen.has(key)) return
+    seen.add(key)
+    entities.push({ text: clean, type, pairs: entityPairs })
+  }
+  for (const resource of resources) {
+    if (!canSee(resource, user)) continue
+    addEntity(resource.title, 'title')
+    for (const author of resource.authors || []) addEntity(author.name, 'author')
+    for (const keyword of String(resource.keywords || '').split(SUGGEST_KEYWORD_SPLIT)) addEntity(keyword, 'keyword')
+  }
+
+  const norms = pairs.map((pair) => pair.norm)
+  const lastNorm = norms[norms.length - 1]
+  const related = entities
+    .filter((entity) => entity.pairs.some((pair) => pair.norm.startsWith(lastNorm)))
+    .map((entity) => ({
+      entity,
+      matchesAll: norms.every((norm) => entity.pairs.some((pair) => pair.norm.startsWith(norm))),
+    }))
+    .sort(
+      (a, b) =>
+        Number(b.matchesAll) - Number(a.matchesAll) ||
+        SUGGEST_TYPE_ORDER[a.entity.type] - SUGGEST_TYPE_ORDER[b.entity.type] ||
+        a.entity.text.length - b.entity.text.length ||
+        a.entity.text.localeCompare(b.entity.text, 'fa'),
+    )
+    .slice(0, limit)
+    .map(({ entity }) => ({ text: entity.text, type: entity.type }))
+
+  const vocab = new Map()
+  for (const entity of entities) {
+    for (const pair of entity.pairs) {
+      const existing = vocab.get(pair.norm)
+      if (!existing) vocab.set(pair.norm, { display: pair.display, sources: new Set([entity.type]) })
+      else {
+        if (pair.display < existing.display) existing.display = pair.display
+        existing.sources.add(entity.type)
+      }
+    }
+  }
+  const vocabWords = [...vocab.keys()]
+  const unmatched = pairs.filter((pair) => !vocabWords.some((word) => word.startsWith(pair.norm)))
+  let corrections = []
+  if (unmatched.length > 0 && unmatched.length <= 3) {
+    const replacements = new Map(unmatched.map((pair) => [pair, SUGGEST_CORRECTION_MAP[pair.norm]]))
+    const resolved = unmatched.every((pair) => {
+      const replacement = replacements.get(pair)
+      return replacement && vocab.has(replacement)
+    })
+    if (resolved) {
+      const text = pairs
+        .map((pair) => (replacements.has(pair) ? vocab.get(replacements.get(pair)).display : pair.display))
+        .join(' ')
+      const firstSources = vocab.get(replacements.get(unmatched[0])).sources
+      const source = [...firstSources].sort((a, b) => SUGGEST_TYPE_ORDER[a] - SUGGEST_TYPE_ORDER[b])[0]
+      corrections = [{ text, source }]
+    }
+  }
+
+  return { query, corrections, related }
+}
+
 
 const similarityFields = [
   ['title', /[\s\p{P}]/gu, 500, 'منبعی با عنوان مشابه وجود دارد.'],
