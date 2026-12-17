@@ -32,5 +32,6 @@ export function saveBlob(blob, filename) {
   document.body.appendChild(link)
   link.click()
   link.remove()
-  setTimeout(() => URL.revokeObjectURL(url), 0)
+  // کمی صبر می‌کنیم تا مرورگر دانلود را شروع کند و لغو نشود.
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
 }

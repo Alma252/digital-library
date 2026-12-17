@@ -188,7 +188,13 @@ export default function ResourceRead() {
   const fileType = selectedFile?.file_type
     || resource.file_type
     || (blob?.type?.includes('epub') ? 'epub' : 'pdf')
-  const canRetry = fileError && ![403, 404].includes(fileError.status)
+  // تلاش دوباره فقط وقتی معنی دارد که خطا موقت باشد: شبکه، ۵xx یا ۴۲۹.
+  const canRetry = Boolean(fileError) && (
+    fileError.code === 'network_error' ||
+    fileError.status === 0 ||
+    fileError.status === 429 ||
+    fileError.status >= 500
+  )
 
   return (
     <article className="reader">

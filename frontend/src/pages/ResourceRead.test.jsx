@@ -103,7 +103,7 @@ describe('صفحه مطالعه منبع', () => {
     setTokens({ access, refresh })
     renderRead(id(7))
     expect(await screen.findByRole('heading', { name: 'ریاضیات گسسته' })).toBeInTheDocument()
-    expect(await screen.findByRole('alert')).toHaveTextContent('شما مجوز مطالعه این منبع را ندارید.')
+    expect(await screen.findByRole('alert')).toHaveTextContent('شما مجوز این عملیات را ندارید.')
     expect(screen.queryByRole('button', { name: 'تلاش دوباره' })).not.toBeInTheDocument()
   })
 
@@ -117,6 +117,6 @@ describe('صفحه مطالعه منبع', () => {
     renderRead(id(1), '?file=abc')
     expect(await screen.findByRole('heading', { name: 'تاریخ معاصر ایران' })).toBeInTheDocument()
     expect(await screen.findByRole('alert')).toHaveTextContent('شناسهٔ فایل باید عدد صحیح باشد.')
-    expect(screen.getByRole('button', { name: 'تلاش دوباره' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'تلاش دوباره' })).not.toBeInTheDocument()
   })
 })

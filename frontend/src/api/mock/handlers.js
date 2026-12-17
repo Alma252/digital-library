@@ -637,9 +637,7 @@ async function resourceFileBlob(id, params, operation) {
   if (!allows(resource, user, operation)) {
     throw blobError(403, {
       code: 'forbidden',
-      message: operation === 'read'
-        ? 'شما مجوز مطالعه این منبع را ندارید.'
-        : 'شما مجوز دانلود این منبع را ندارید.',
+      message: 'شما مجوز این عملیات را ندارید.',
     })
   }
 

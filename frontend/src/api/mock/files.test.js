@@ -55,11 +55,11 @@ describe('mock: دریافت فایل (قرارداد ۲.۱ بخش ۲)', () => {
     try {
       const read = await blobFailure(() => mock.readResourceFile(subscriptionId, {}))
       expect(read).toMatchObject({ status: 403, code: 'forbidden' })
-      expect(read.message).toBe('شما مجوز مطالعه این منبع را ندارید.')
+      expect(read.message).toBe('شما مجوز این عملیات را ندارید.')
 
       const download = await blobFailure(() => mock.downloadResourceFile(subscriptionId, {}))
       expect(download.status).toBe(403)
-      expect(download.message).toBe('شما مجوز دانلود این منبع را ندارید.')
+      expect(download.message).toBe('شما مجوز این عملیات را ندارید.')
     } finally {
       clearTokens()
     }
@@ -71,7 +71,7 @@ describe('mock: دریافت فایل (قرارداد ۲.۱ بخش ۲)', () => {
       expect((await mock.readResourceFile(restrictedId, {})).type).toBe('application/pdf')
       const denied = await blobFailure(() => mock.downloadResourceFile(restrictedId, {}))
       expect(denied.status).toBe(403)
-      expect(denied.message).toBe('شما مجوز دانلود این منبع را ندارید.')
+      expect(denied.message).toBe('شما مجوز این عملیات را ندارید.')
     } finally {
       clearTokens()
     }
