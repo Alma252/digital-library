@@ -1,7 +1,8 @@
-from django.db.models import Q
+from django.db.models import Exists, Q
 from django.utils import timezone
+from rest_framework.exceptions import NotFound, PermissionDenied
 
-from .models import AccessGrant, Plan, Resource, Subscription
+from .models import AccessGrant, Category, LibrarianScope, Plan, Resource, Subscription
 
 ADMIN_ROLES = ("admin", "librarian")
 P = Resource.AccessPolicy
@@ -11,6 +12,23 @@ GRANT_ONLY_POLICIES = (P.RESTRICTED, P.CONFIDENTIAL)
 
 def role_of(user):
     return user.effective_role if user.is_authenticated else None
+
+
+def scope_category_ids_for(user):
+    """شناسه‌ی دسته‌های محدوده‌ی کتابدار به‌همراه همه‌ی نوادگان؛ None یعنی بدون محدودیت."""
+    scope = LibrarianScope.objects.filter(user=user).first()
+    if scope is None:
+        return None
+    ids = set(scope.categories.values_list("pk", flat=True))
+    frontier = set(ids)
+    while frontier:
+        child_ids = set(
+            Category.objects.filter(parent_id__in=frontier).values_list("pk", flat=True)
+        )
+        new_ids = child_ids - ids
+        ids |= new_ids
+        frontier = new_ids
+    return ids
 
 
 class AccessContext:
@@ -24,7 +42,13 @@ class AccessContext:
         self.user = user
         self.now = now or timezone.now()
         self.role = role_of(user)
-        self.is_staff = self.role in ADMIN_ROLES
+        staff_role = self.role in ADMIN_ROLES
+        self.scope_category_ids = (
+            scope_category_ids_for(user)
+            if self.role == "librarian" and user.pk is not None else None
+        )
+        self.is_staff = staff_role and self.scope_category_ids is None
+        self.is_scoped = staff_role and self.scope_category_ids is not None
         self.sub_resource_ids = set()
         self.sub_category_ids = set()
         self.grants = []  # (resource_id, category_id, operation)
@@ -79,12 +103,24 @@ class AccessContext:
     def _has_subscription(self, resource_id, category_ids):
         return resource_id in self.sub_resource_ids or bool(category_ids & self.sub_category_ids)
 
+    def can_manage(self, resource):
+        """آیا این کاربر این منبع را مدیریت می‌کند (ویرایش، انتشار، بایگانی، آپلود، استخراج)؟"""
+        if resource.is_deleted:
+            return False
+        if self.is_staff:
+            return True
+        if not self.is_scoped:
+            return False
+        if resource.created_by_id is not None and resource.created_by_id == self.user.pk:
+            return True
+        return bool(self.scope_category_ids & _category_ids(resource))
+
     def can_see(self, resource):
         """آیا اطلاعات منبع برای این کاربر قابل مشاهده است؟"""
         # منبع حذف‌شده برای هیچ‌کس، حتی مدیر، از مسیر عادی دیده نمی‌شود
         if resource.is_deleted:
             return False
-        if self.is_staff:
+        if self.is_staff or self.can_manage(resource):
             return True
         if resource.status != Resource.Status.PUBLISHED:
             return False
@@ -101,6 +137,8 @@ class AccessContext:
         """operation یکی از Op.READ یا Op.DOWNLOAD است. preview در اسپرینت ۱ همیشه ممنوع است."""
         if operation == Op.PREVIEW or not self.can_see(resource):
             return False
+        if self.can_manage(resource):
+            return True
         if self.is_staff:
             return True
         category_ids = _category_ids(resource)
@@ -143,6 +181,60 @@ def visibility_q(ctx):
         if grant_category_ids:
             q |= Q(access_policy__in=GRANT_ONLY_POLICIES, categories__id__in=grant_category_ids)
     return q
+
+
+def manageable_q(ctx):
+    """شرط فیلتر منابعی که این کاربر می‌تواند مدیریت کند."""
+    if ctx.is_staff:
+        return Q()
+    if not ctx.is_scoped:
+        return Q(pk__in=[])
+    q = Q(created_by_id=ctx.user.pk)
+    if ctx.scope_category_ids:
+        q |= Q(categories__id__in=ctx.scope_category_ids)
+    return q
+
+
+def manageable_filter_q(user):
+    """شرط SQL مدیریت‌شدنی بودن برای فیلتر فهرست، بدون کوئری جدا برای خواندن محدوده.
+
+    مدیر و کتابدار بدون محدوده همه را مدیریت می‌کنند. درخت دسته حداکثر ۳ سطح دارد،
+    پس نوادگان با دو سطح پایین‌تر پوشش داده می‌شوند.
+    """
+    scope = LibrarianScope.objects.filter(user=user)
+    in_scope = (
+        Q(categories__librarian_scopes__user=user)
+        | Q(categories__parent__librarian_scopes__user=user)
+        | Q(categories__parent__parent__librarian_scopes__user=user)
+    )
+    return ~Exists(scope) | Q(created_by_id=user.pk) | in_scope
+
+
+def listing_q(ctx):
+    """شرط فیلتر فهرست: منابع مدیریت‌شدنی (هر وضعیتی) و منابع منتشرشده‌ی قابل‌دیدن."""
+    if ctx.is_staff:
+        return Q()
+    visible = visibility_q(ctx) & Q(status=Resource.Status.PUBLISHED)
+    if ctx.is_scoped:
+        return manageable_q(ctx) | visible
+    return visible
+
+
+def require_manageable(request, resource):
+    """نادیدنی ← ۴۰۴؛ دیدنی بدون اجازه‌ی مدیریت ← ۴۰۳."""
+    ctx = get_access_context(request)
+    if ctx.can_manage(resource):
+        return
+    if not ctx.can_see(resource):
+        raise NotFound()
+    raise PermissionDenied()
+
+
+def category_scope_error(ctx, category_ids):
+    """اگر دسته‌ای بیرون از محدوده‌ی کتابدار محدود باشد، خطای فیلد category_ids."""
+    if ctx.is_scoped and not set(category_ids) <= ctx.scope_category_ids:
+        return {"category_ids": ["دسته‌های انتخاب‌شده خارج از محدوده‌ی مجاز شما هستند."]}
+    return None
 
 
 def get_permissions(ctx, resource):
