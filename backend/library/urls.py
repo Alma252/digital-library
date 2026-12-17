@@ -9,6 +9,7 @@ from .subscription_views import SubscriptionViewSet
 from .grant_views import GrantViewSet, grant_detail_not_allowed
 from .activity_views import ActivityLogViewSet
 from .extraction_views import request_extraction
+from .purge_views import ResourcePurgeView
 from .panel_views import PanelResourceList
 from .taxonomy_views import CategoryPanelViewSet, TagLookupViewSet, TagPanelViewSet
 from .delivery_views import ResourceDownloadView, ResourcePreviewView, ResourceReadView
@@ -52,6 +53,11 @@ urlpatterns = [
     path("resources/<uuid:resource_id>/read/", ResourceReadView.as_view(), name="resource-read"),
     path("resources/<uuid:resource_id>/download/", ResourceDownloadView.as_view(), name="resource-download"),
     path("resources/<uuid:resource_id>/preview/", ResourcePreviewView.as_view(), name="resource-preview"),
+    path(
+        "resources/<uuid:resource_id>/permanent/",
+        ResourcePurgeView.as_view(),
+        name="resource-purge",
+    ),
     path("reports/overview/", report_overview, name="report-overview"),
     path("reports/top-resources/", report_top_resources, name="report-top-resources"),
 ]
