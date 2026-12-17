@@ -125,6 +125,40 @@ const resourceId = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')
 // تاریخ مجوزها نسبت به زمان اجرا ساخته می‌شود تا با گذشت زمان تست‌ها نشکنند.
 const daysFromNow = (days) => new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString()
 
+// رویدادهای استفاده‌ی نمونه برای گزارش‌ها (بخش ۶ قرارداد ۲.۱).
+// [شماره منبع، نوع، موفق، شناسه کاربر (یا مهمان)، چند روز پیش]
+const usageSeed = [
+  [1, 'page_view', true, null, 1],
+  [1, 'page_view', true, 3, 2],
+  [2, 'page_view', true, 3, 3],
+  [3, 'page_view', true, 4, 5],
+  [3, 'page_view', true, null, 6],
+  [5, 'page_view', true, 3, 10],
+  [7, 'page_view', true, 3, 15],
+  [12, 'page_view', true, 4, 20],
+  [1, 'read', true, 3, 1],
+  [1, 'read', true, 4, 2],
+  [12, 'read', true, 4, 12],
+  [2, 'read', false, 3, 4],
+  [1, 'download', true, 3, 1],
+  [1, 'download', true, null, 3],
+  [2, 'download', true, 4, 7],
+  [12, 'download', true, 4, 13],
+  [3, 'download', false, 3, 8],
+  [4, 'page_view', true, null, 45],
+  [4, 'download', true, 4, 60],
+  [4, 'read', true, 4, 50],
+]
+
+export const usageEvents = usageSeed.map(([resourceNumber, kind, success, userId, daysAgo], index) => ({
+  id: index + 1,
+  resource_id: resourceId(resourceNumber),
+  kind,
+  success,
+  user_id: userId,
+  created_at: daysFromNow(-daysAgo),
+}))
+
 // مجوزهای اختصاصی نمونه (بخش ۲ قرارداد). شناسه‌ها تخت ذخیره می‌شوند و
 // handlers آن‌ها را به شکل grantee/target خوانا برمی‌گرداند، مثل بک‌اند.
 // مجوز ۵ منقضی، ۲ لغوشده، ۱۰ زمان‌بندی‌شده و بقیه فعال‌اند.

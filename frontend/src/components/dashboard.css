@@ -496,3 +496,107 @@
 .activity-note--empty {
   color: var(--text-muted);
 }
+
+/* ───── پنل گزارش‌ها ───── */
+
+.reports-toolbar .field {
+  min-width: 140px;
+}
+
+.reports-limit {
+  max-width: 110px;
+}
+
+.report-section {
+  margin-block-end: var(--space-5);
+}
+
+.report-section h2 {
+  margin: 0 0 var(--space-2);
+  font-size: 1.05rem;
+}
+
+.report-group-title {
+  margin: var(--space-4) 0 var(--space-2);
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+/* «مشاهده‌ی صفحه» عمداً ظاهر جدا از کارت‌های تحویل فایل دارد. */
+.report-pageview {
+  padding: var(--space-4);
+  margin-block-end: var(--space-3);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-inline-start: 4px solid var(--primary);
+  border-radius: var(--radius);
+}
+
+.report-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
+  gap: var(--space-3);
+}
+
+.report-card {
+  padding: var(--space-4);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.report-card__label {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.report-card__value {
+  margin: var(--space-2) 0 0;
+  font-size: 1.8rem;
+  font-weight: 700;
+  color: var(--primary);
+  line-height: 1.2;
+}
+
+.report-card__definition {
+  margin: var(--space-2) 0 0;
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  line-height: 1.7;
+}
+
+.report-metric-definition {
+  max-width: 48ch;
+}
+
+.report-snapshot {
+  margin-block-end: var(--space-5);
+}
+
+.report-snapshot-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 190px), 1fr));
+  gap: var(--space-3);
+  margin: 0;
+}
+
+.report-snapshot-grid dt {
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+.report-snapshot-grid dd {
+  margin: var(--space-1) 0 0;
+  font-size: 1.15rem;
+  font-weight: 600;
+}
+
+.report-range time {
+  white-space: nowrap;
+}
+
+.reports-table a {
+  color: var(--primary);
+}

@@ -1311,3 +1311,105 @@ describe('mock: دسته‌بندی و برچسب (بخش ۱ قرارداد ۲.�
     }
   })
 })
+
+describe('mock: گزارش‌ها (بخش ۶ قرارداد ۲.۱)', () => {
+  beforeEach(() => {
+    clearTokens()
+    // تست‌های قبلی ممکن است منبعی را حذف‌نرم‌شده رها کرده باشند؛ گزارش وضعیت منابع زنده را می‌شمارد.
+    for (const resource of resources) {
+      resource.is_deleted = false
+      delete resource.deleted_at
+    }
+  })
+
+  it('نمای کلی شکل درست، تعریف‌ها و شمارش‌های بدون تداخل دارد', async () => {
+    await loginAs('admin', 'admin1234')
+    const data = await mock.reportOverview({})
+    expect(Object.keys(data).sort()).toEqual(
+      ['definitions', 'range', 'resources', 'subscriptions', 'usage', 'users'].sort(),
+    )
+    expect(Object.keys(data.usage).sort()).toEqual(
+      ['active_users', 'downloads', 'failed_downloads', 'failed_reads', 'page_views', 'reads'].sort(),
+    )
+    expect(data.usage).toEqual({
+      page_views: 8,
+      reads: 3,
+      downloads: 4,
+      failed_reads: 1,
+      failed_downloads: 1,
+      active_users: 2,
+    })
+    expect(data.definitions.page_views).toContain('به دریافت فایل ربطی ندارد')
+    expect(Object.keys(data.definitions).sort()).toEqual(Object.keys(data.usage).sort())
+    expect(data.resources.total).toBe(26)
+    expect(data.users.total).toBe(users.length)
+    expect(data.users.by_role.admin + data.users.by_role.librarian + data.users.by_role.user).toBe(data.users.total)
+    expect(data.resources.by_status).toEqual({ draft: 2, published: 23, archived: 1 })
+    const span = Date.parse(data.range.to) - Date.parse(data.range.from)
+    expect(Math.abs(span - 30 * 86400000)).toBeLessThan(5000)
+    expect(data.roles).toBeUndefined()
+    expect(JSON.stringify(data)).not.toMatch(/@example\.com|username/)
+  })
+
+  it('بازه: to بدون ساعت تا پایان روز UTC و خطاها زیر کلید درست', async () => {
+    await loginAs('admin', 'admin1234')
+    expect((await mock.reportOverview({ to: '2026-12-09' })).range).toEqual({
+      from: '2026-11-10T00:00:00Z',
+      to: '2026-12-09T23:59:59Z',
+    })
+    expect(
+      (await mock.reportOverview({ from: '2024-01-01', to: '2024-12-31' })).range,
+    ).toEqual({ from: '2024-01-01T00:00:00Z', to: '2024-12-31T23:59:59Z' })
+
+    const reversed = await failure(() => mock.reportOverview({ from: '2026-12-10', to: '2026-12-09' }))
+    expect(reversed.status).toBe(400)
+    expect(reversed.fieldErrors.to).toBeTruthy()
+
+    const tooWide = await failure(() => mock.reportOverview({ from: '2024-01-01', to: '2025-01-01' }))
+    expect(tooWide.fieldErrors.to).toBeTruthy()
+
+    const noTo = await failure(() => mock.reportOverview({ from: '2020-01-01' }))
+    expect(noTo.fieldErrors.from).toBeTruthy()
+
+    const badDate = await failure(() => mock.reportOverview({ to: '2026-13-45' }))
+    expect(badDate.fieldErrors.to).toBeTruthy()
+
+    const badTime = await failure(() => mock.reportOverview({ from: '2026-12-09T25:00:00Z' }))
+    expect(badTime.fieldErrors.from).toBeTruthy()
+  })
+
+  it('پرمراجعه‌ترین منابع: شاخص، limit، ترتیب و نتیجه‌ی خالی', async () => {
+    await loginAs('admin', 'admin1234')
+    const downloads = await mock.reportTopResources({ metric: 'download' })
+    expect(downloads.metric).toBe('download')
+    expect(downloads.results.map((row) => [row.title, row.count])).toEqual([
+      ['تاریخ معاصر ایران', 2],
+      ['مبانی مهندسی نرم‌افزار', 1],
+      ['نقد ادبی معاصر', 1],
+    ])
+    expect(Object.keys(downloads.results[0]).sort()).toEqual(['count', 'id', 'status', 'title'])
+    expect(Object.keys(downloads.definitions)).toEqual(['downloads'])
+    expect(downloads.definitions.downloads).toContain('دیدن صفحه‌ی منبع دانلود حساب نمی‌شود')
+
+    const limited = await mock.reportTopResources({ metric: 'page_view', limit: 1 })
+    expect(limited.results).toHaveLength(1)
+    expect(limited.results[0].count).toBe(2)
+    expect(Object.keys(limited.definitions)).toEqual(['page_views'])
+
+    const empty = await mock.reportTopResources({ metric: 'read', from: '2020-01-01', to: '2020-01-01' })
+    expect(empty.results).toEqual([])
+
+    const noMetric = await failure(() => mock.reportTopResources({}))
+    expect(noMetric.fieldErrors.metric).toBeTruthy()
+    expect((await failure(() => mock.reportTopResources({ metric: 'x' }))).fieldErrors.metric).toBeTruthy()
+    expect((await failure(() => mock.reportTopResources({ metric: 'read', limit: 'abc' }))).fieldErrors.limit).toBeTruthy()
+    expect((await failure(() => mock.reportTopResources({ metric: 'read', limit: '0' }))).fieldErrors.limit).toBeTruthy()
+  })
+
+  it('فقط مدیر گزارش را می‌بیند', async () => {
+    expect((await failure(() => mock.reportOverview({}))).status).toBe(401)
+    await loginAs('librarian', 'lib12345')
+    expect((await failure(() => mock.reportOverview({}))).status).toBe(403)
+    expect((await failure(() => mock.reportTopResources({ metric: 'read' }))).status).toBe(403)
+  })
+})
