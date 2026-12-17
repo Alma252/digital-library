@@ -131,7 +131,7 @@ export default function ResourceDetail() {
     content = <ErrorState error={error} onRetry={reload} isAuthenticated={isAuthenticated} backLink={backLink} />
   } else {
     const {
-      title, authors, publisher, publication_year: year, calendar, language, categories,
+      title, authors, publisher, publication_year: year, calendar, language, categories, tags,
       keywords, description, isbn, status: resourceStatus, access_status: access,
       permissions, files, created_at: createdAt,
     } = resource
@@ -141,6 +141,7 @@ export default function ResourceDetail() {
       ['سال انتشار', year ? `${faNumber(year)} (${label(CALENDAR_LABELS, calendar)})` : 'نامشخص'],
       ['زبان', label(LANGUAGE_LABELS, language)],
       ['دسته‌بندی', categories.map((category) => category.name).join('، ')],
+      ['برچسب‌ها', (tags || []).map((tag) => tag.name).join('، ')],
       ['شابک (ISBN)', isbn],
       ['کلیدواژه‌ها', keywords],
       ['تاریخ ثبت', formatDate(createdAt)],

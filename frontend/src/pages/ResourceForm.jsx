@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
-import { createResource, getResource, listAuthors, listCategories, listSimilarResources, updateResource, uploadResourceFile } from '../api/resources.js'
+import { createResource, getResource, listAuthors, listCategories, listSimilarResources, listTags, updateResource, uploadResourceFile } from '../api/resources.js'
 import ResourceFileField from '../components/ResourceFileField.jsx'
 import { useAuth } from '../context/useAuth.js'
 import { parseApiError } from '../utils/errors.js'
@@ -13,7 +13,7 @@ import '../components/resource-form.css'
 const EMPTY_SIMILAR = { title_matches: [], isbn_matches: [] }
 
 const EMPTY = {
-  title: '', publisher: '', author_ids: [], category_ids: [], language: 'fa',
+  title: '', publisher: '', author_ids: [], category_ids: [], tag_ids: [], language: 'fa',
   publication_year: '', calendar: '', description: '', keywords: '', isbn: '',
   access_policy: 'public',
 }
@@ -29,7 +29,7 @@ const POLICIES = [
 
 const FIELD_LABELS = {
   title: 'عنوان', publisher: 'ناشر', author_ids: 'نویسندگان',
-  category_ids: 'دسته‌بندی‌ها', language: 'زبان', publication_year: 'سال انتشار',
+  category_ids: 'دسته‌بندی‌ها', tag_ids: 'برچسب‌ها', language: 'زبان', publication_year: 'سال انتشار',
   calendar: 'تقویم', description: 'توضیحات', keywords: 'کلیدواژه‌ها',
   isbn: 'شابک', access_policy: 'سیاست دسترسی',
 }
@@ -39,6 +39,7 @@ function resourceValues(resource) {
     title: resource.title || '', publisher: resource.publisher || '',
     author_ids: (resource.authors || []).map((item) => item.id),
     category_ids: (resource.categories || []).map((item) => item.id),
+    tag_ids: (resource.tags || []).map((item) => item.id),
     language: resource.language || 'fa', publication_year: resource.publication_year ?? '',
     calendar: resource.calendar || '', description: resource.description || '',
     keywords: resource.keywords || '', isbn: resource.isbn || '',
@@ -69,6 +70,10 @@ export default function ResourceForm() {
   const [updatedAt, setUpdatedAt] = useState(null)
   const [authors, setAuthors] = useState([])
   const [categories, setCategories] = useState([])
+  const [tagOptions, setTagOptions] = useState([])
+  const [knownTags, setKnownTags] = useState({})
+  const [tagSearch, setTagSearch] = useState('')
+  const [tagSearchFailed, setTagSearchFailed] = useState(false)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [errors, setErrors] = useState({})
@@ -90,6 +95,7 @@ export default function ResourceForm() {
         if (!active) return
         setAuthors(authorRows)
         setCategories(categoryRows)
+        setKnownTags(Object.fromEntries((resource?.tags || []).map((item) => [item.id, item])))
         setCurrentFiles(resource?.files || [])
         setUpdatedAt(resource?.updated_at ?? null)
         setFile(null)
@@ -107,6 +113,29 @@ export default function ResourceForm() {
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
   }, [editing, id, navUploadError])
+
+  // جست‌وجوی برچسب برای فرم (بخش ۱ قرارداد ۲.۱): GET /tags/?search=
+  useEffect(() => {
+    if (!allowed) return undefined
+    let active = true
+    const timer = setTimeout(() => {
+      const query = tagSearch.trim()
+      listTags(query ? { search: query } : undefined)
+        .then((rows) => {
+          if (!active) return
+          const list = Array.isArray(rows) ? rows : []
+          setTagOptions(list)
+          setTagSearchFailed(false)
+          if (list.length) {
+            setKnownTags((current) => ({ ...current, ...Object.fromEntries(list.map((tag) => [tag.id, tag])) }))
+          }
+        })
+        .catch(() => {
+          if (active) setTagSearchFailed(true)
+        })
+    }, 200)
+    return () => { active = false; clearTimeout(timer) }
+  }, [allowed, tagSearch])
 
   useEffect(() => {
     if (!allowed) return undefined
@@ -152,6 +181,17 @@ export default function ResourceForm() {
 
   const selectedAuthors = useMemo(() => new Set(values.author_ids), [values.author_ids])
   const selectedCategories = useMemo(() => new Set(values.category_ids), [values.category_ids])
+  const selectedTags = useMemo(() => new Set(values.tag_ids), [values.tag_ids])
+  const visibleTags = useMemo(() => {
+    const merged = new Map()
+    for (const id of values.tag_ids) {
+      merged.set(id, knownTags[id] || { id, name: `#${id}` })
+    }
+    for (const tag of tagOptions) {
+      if (!merged.has(tag.id)) merged.set(tag.id, tag)
+    }
+    return [...merged.values()].sort((a, b) => a.name.localeCompare(b.name, 'fa') || a.id - b.id)
+  }, [values.tag_ids, knownTags, tagOptions])
 
   function update(name, value) {
     setValues((current) => ({ ...current, [name]: value }))
@@ -383,6 +423,24 @@ export default function ResourceForm() {
           <legend className="field__label">دسته‌بندی‌ها</legend>
           {categories.map((category) => <label key={category.id}><input type="checkbox" checked={selectedCategories.has(category.id)} onChange={() => toggle('category_ids', selectedCategories, category.id)} /> {category.name}</label>)}
           {categories.length === 0 && <span>دسته‌بندی‌ای ثبت نشده است.</span>}
+        </fieldset>
+        <fieldset className="field resource-form__choices">
+          <legend className="field__label">برچسب‌ها</legend>
+          <div className="field">
+            <label className="field__label" htmlFor="resource-tag-search">جست‌وجوی برچسب</label>
+            <input
+              id="resource-tag-search"
+              className="field__input"
+              type="search"
+              placeholder="نام برچسب"
+              value={tagSearch}
+              onChange={(e) => setTagSearch(e.target.value)}
+            />
+          </div>
+          {visibleTags.map((tag) => <label key={tag.id}><input type="checkbox" checked={selectedTags.has(tag.id)} onChange={() => toggle('tag_ids', selectedTags, tag.id)} /> {tag.name}</label>)}
+          {tagSearchFailed && <p className="field__hint" role="status">جست‌وجوی برچسب ممکن نشد.</p>}
+          {!tagSearchFailed && visibleTags.length === 0 && <span>برچسبی ثبت نشده است.</span>}
+          {errors.tag_ids && <p className="field__error">{errors.tag_ids}</p>}
         </fieldset>
         <div className="field">
           <label className="field__label" htmlFor="resource-language">زبان</label>

@@ -16,6 +16,11 @@ export const getResource = (id) => (USE_MOCK ? mock.getResource(id) : data(clien
 
 export const listCategories = () => (USE_MOCK ? mock.listCategories() : data(client.get('/categories/')))
 
+// بخش ۱ قرارداد ۲.۱: جست‌وجوی عمومی برچسب برای فرم منبع (آرایه‌ی ساده)
+// params: { search }
+export const listTags = (params) =>
+  USE_MOCK ? mock.listTags(params) : data(client.get('/tags/', { params }))
+
 export const listAuthors = (params) =>
   USE_MOCK ? mock.listAuthors(params) : data(client.get('/authors/', { params }))
 

@@ -9,6 +9,7 @@ const api = vi.hoisted(() => ({
   getResource: vi.fn(),
   listAuthors: vi.fn(),
   listCategories: vi.fn(),
+  listTags: vi.fn(),
   uploadResourceFile: vi.fn(),
   listSimilarResources: vi.fn(),
 }))
@@ -68,6 +69,7 @@ describe('ResourceForm file validation', () => {
     vi.clearAllMocks()
     api.listAuthors.mockResolvedValue([])
     api.listCategories.mockResolvedValue([])
+    api.listTags.mockResolvedValue([])
     api.getResource.mockResolvedValue(existingResource)
     api.createResource.mockResolvedValue({ id: '456' })
     api.updateResource.mockResolvedValue({ id: '123' })
@@ -179,6 +181,7 @@ describe('ResourceForm valid file selection', () => {
     vi.clearAllMocks()
     api.listAuthors.mockResolvedValue([])
     api.listCategories.mockResolvedValue([])
+    api.listTags.mockResolvedValue([])
     api.getResource.mockResolvedValue(existingResource)
     api.createResource.mockResolvedValue({ id: '456' })
     api.updateResource.mockResolvedValue({ id: '123' })
@@ -231,6 +234,7 @@ describe('ResourceForm file picker cancellation', () => {
     vi.clearAllMocks()
     api.listAuthors.mockResolvedValue([])
     api.listCategories.mockResolvedValue([])
+    api.listTags.mockResolvedValue([])
     api.getResource.mockResolvedValue(existingResource)
     api.createResource.mockResolvedValue({ id: '456' })
     api.updateResource.mockResolvedValue({ id: '123' })
@@ -302,6 +306,7 @@ describe('ResourceForm similar warning (F9)', () => {
     vi.clearAllMocks()
     api.listAuthors.mockResolvedValue([])
     api.listCategories.mockResolvedValue([])
+    api.listTags.mockResolvedValue([])
     api.getResource.mockResolvedValue(existingResource)
     api.createResource.mockResolvedValue({ id: '456' })
     api.updateResource.mockResolvedValue({ id: '123' })
@@ -401,5 +406,69 @@ describe('ResourceForm similar warning (F9)', () => {
     await user.type(screen.getByLabelText('عنوان *'), 'کتاب')
 
     expect(await screen.findByText('بررسی مشابه ممکن نشد.')).toBeInTheDocument()
+  })
+})
+
+describe('ResourceForm tags (بخش ۱ قرارداد ۲.۱)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    api.listAuthors.mockResolvedValue([])
+    api.listCategories.mockResolvedValue([])
+    api.listTags.mockResolvedValue([
+      { id: 1, name: 'آموزشی' },
+      { id: 2, name: 'تاریخی' },
+    ])
+    api.getResource.mockResolvedValue({ ...existingResource, tags: [{ id: 2, name: 'تاریخی' }] })
+    api.createResource.mockResolvedValue({ id: '456', tags: [] })
+    api.updateResource.mockResolvedValue({ id: '123' })
+    api.uploadResourceFile.mockResolvedValue({})
+    api.listSimilarResources.mockResolvedValue({ title_matches: [], isbn_matches: [] })
+  })
+
+  it('sends selected tag_ids on create', async () => {
+    const user = userEvent.setup()
+    renderForm('/resources/new')
+
+    await screen.findByRole('heading', { name: 'ثبت منبع جدید' })
+    await user.type(screen.getByLabelText('عنوان *'), 'کتاب برچسب‌دار')
+    await user.click(await screen.findByLabelText('آموزشی'))
+    await user.click(screen.getByRole('button', { name: 'ثبت منبع' }))
+
+    await waitFor(() =>
+      expect(api.createResource).toHaveBeenCalledWith(expect.objectContaining({ tag_ids: [1] })),
+    )
+  })
+
+  it('loads existing tags on edit and replaces them when changed', async () => {
+    const user = userEvent.setup()
+    renderForm('/resources/123/edit')
+
+    await screen.findByRole('heading', { name: 'ویرایش منبع' })
+    expect(await screen.findByLabelText('تاریخی')).toBeChecked()
+    await user.click(await screen.findByLabelText('آموزشی'))
+    await user.click(screen.getByRole('button', { name: 'ذخیره تغییرات' }))
+
+    await waitFor(() =>
+      expect(api.updateResource).toHaveBeenCalledWith(
+        '123',
+        expect.objectContaining({ tag_ids: [2, 1], updated_at: existingResource.updated_at }),
+      ),
+    )
+  })
+
+  it('searches tags with GET /tags/?search= and keeps selected tags visible', async () => {
+    api.listTags.mockImplementation((params = {}) => {
+      const all = [{ id: 1, name: 'آموزشی' }, { id: 2, name: 'تاریخی' }]
+      return Promise.resolve(params.search ? all.filter((tag) => tag.name.includes(params.search)) : all)
+    })
+    const user = userEvent.setup()
+    renderForm('/resources/123/edit')
+
+    await screen.findByRole('heading', { name: 'ویرایش منبع' })
+    await user.type(screen.getByLabelText('جست‌وجوی برچسب'), 'آموزش')
+    await waitFor(() => expect(api.listTags).toHaveBeenLastCalledWith({ search: 'آموزش' }))
+    expect(await screen.findByLabelText('آموزشی')).toBeInTheDocument()
+    // برچسب انتخاب‌شده‌ی منبع حتی وقتی در نتیجه‌ی جست‌وجو نیست دیده می‌شود
+    expect(screen.getByLabelText('تاریخی')).toBeChecked()
   })
 })
