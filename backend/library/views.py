@@ -15,6 +15,7 @@ from .audit import log_action
 from .models import Resource
 from .resource_similarity import EditConflict, ResourceEditVersion, SimilarityParams, resource_warnings, similar_resources
 from .serializers import ResourceListSerializer, ResourceDetailSerializer, ResourceWriteSerializer
+from .usage import record_page_view
 from .search import ResourceListFilterBackend, ResourceListThrottle, ResourceTextSearchThrottle
 from .search_serializers import ResourceSearchListSerializer
 
@@ -93,6 +94,13 @@ class ResourceViewSet(mixins.ListModelMixin,mixins.RetrieveModelMixin,viewsets.G
                 files__versions__file__file_type=file_type,
                 ).distinct()
         return queryset
+
+    def retrieve(self, request, *args, **kwargs):
+        response = super().retrieve(request, *args, **kwargs)
+        # فقط GET موفق؛ HEAD، خطاها (۴۰۱ و ۴۰۳ و ۴۰۴) و فهرست‌ها رویداد نمی‌سازند
+        if request.method == "GET" and response.status_code == 200:
+            record_page_view(self.kwargs.get("pk"), request.user)
+        return response
 
 
     def get_permissions(self):
