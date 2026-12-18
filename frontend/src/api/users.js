@@ -16,3 +16,11 @@ export const createUser = (payload) =>
 // بدنه: { role } یا { is_active }؛ تغییر حساب خود مدیر و حساب superuser ۴۰۰ می‌گیرد
 export const updateUser = (id, payload) =>
   USE_MOCK ? mock.updateUser(id, payload) : data(client.patch(`/users/${id}/`, payload))
+
+// بخش ۵ قرارداد ۲.۱: حدود اختیار کتابدار (فقط مدیر)
+export const getUserScope = (id) =>
+  USE_MOCK ? mock.getUserScope(id) : data(client.get(`/users/${id}/scope/`))
+
+// بدنه: { restricted: true | false, category_ids: [id, ...] }
+export const updateUserScope = (id, payload) =>
+  USE_MOCK ? mock.updateUserScope(id, payload) : data(client.put(`/users/${id}/scope/`, payload))

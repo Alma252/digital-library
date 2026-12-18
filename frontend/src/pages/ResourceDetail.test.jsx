@@ -168,4 +168,27 @@ describe('صفحه جزئیات منبع', () => {
 
     expect(await screen.findByText('فهرست')).toBeInTheDocument()
   })
+
+  it('کتابدار محدود روی منبع بیرون محدوده دکمه‌ی ویرایش/انتشار ندارد و پیام مدیریت را می‌بیند', async () => {
+    const { access, refresh } = await login({ username: 'librarian_scoped', password: 'lib12345' })
+    setTokens({ access, refresh })
+    renderDetail(id(2))
+
+    expect(await screen.findByRole('heading', { level: 1 })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'ویرایش منبع' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'انتشار منبع' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'بایگانی منبع' })).not.toBeInTheDocument()
+    expect(screen.getByText('این منبع در محدوده‌ی مدیریت شما نیست.')).toBeInTheDocument()
+  })
+
+  it('کتابدار محدود روی منبع داخل محدوده دکمه‌های مدیریت را می‌بیند', async () => {
+    const { access, refresh } = await login({ username: 'librarian_scoped', password: 'lib12345' })
+    setTokens({ access, refresh })
+    renderDetail(id(5))
+
+    expect(await screen.findByRole('heading', { level: 1 })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'ویرایش منبع' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'بایگانی منبع' })).toBeInTheDocument()
+    expect(screen.queryByText('این منبع در محدوده‌ی مدیریت شما نیست.')).not.toBeInTheDocument()
+  })
 })

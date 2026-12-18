@@ -115,12 +115,16 @@ export default function ResourceDetail() {
       reload()
     } catch (error) {
       const parsed = parseApiError(error)
-      const details = [
-        ...parsed.formErrors,
-        ...Object.values(parsed.fieldErrors),
-      ].filter(Boolean)
+      if (parsed.status === 403 && user?.role === 'librarian') {
+        setLifecycleError('این منبع در محدوده‌ی مدیریت شما نیست.')
+      } else {
+        const details = [
+          ...parsed.formErrors,
+          ...Object.values(parsed.fieldErrors),
+        ].filter(Boolean)
 
-      setLifecycleError(details.length ? details.join(' ') : parsed.message)
+        setLifecycleError(details.length ? details.join(' ') : parsed.message)
+      }
     } finally {
       setLifecycleLoading(false)
     }
@@ -135,7 +139,7 @@ export default function ResourceDetail() {
     const {
       title, authors, publisher, publication_year: year, calendar, language, categories, tags,
       keywords, description, isbn, status: resourceStatus, access_status: access,
-      permissions, files, created_at: createdAt,
+      permissions, files, created_at: createdAt, can_manage: canManageField,
     } = resource
 
     const meta = [
@@ -150,8 +154,10 @@ export default function ResourceDetail() {
     ].filter(([, value]) => value)
 
     const isStaff = user?.role === 'admin' || user?.role === 'librarian'
-    const canPublish = isStaff && ['draft', 'archived'].includes(resourceStatus)
-    const canArchive = isStaff && resourceStatus === 'published'
+    // can_manage از سرور می‌آید؛ اگر نبود (نسخه‌ی قدیمی‌تر سرور)، رفتار قبلی برای کارکنان حفظ می‌شود.
+    const canManage = canManageField ?? isStaff
+    const canPublish = canManage && ['draft', 'archived'].includes(resourceStatus)
+    const canArchive = canManage && resourceStatus === 'published'
     const canDelete = user?.role === 'admin'
 
     const actionLabels = {
@@ -191,7 +197,7 @@ export default function ResourceDetail() {
       <>
         <header className="detail__header">
           <h1 dir="auto">{title}</h1>
-          {(user?.role === 'admin' || user?.role === 'librarian') && (
+          {canManage && (
             <Link className="detail__back" to={`/resources/${id}/edit`}>ویرایش منبع</Link>
           )}
           <p className="detail__authors">
@@ -223,6 +229,11 @@ export default function ResourceDetail() {
         {notice && (
           <p className="detail__notice" role="status">
             {notice}
+          </p>
+        )}
+        {isStaff && !canManage && (
+          <p className="detail__notice" role="status">
+            این منبع در محدوده‌ی مدیریت شما نیست.
           </p>
         )}
         {actionError && (

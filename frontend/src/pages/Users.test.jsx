@@ -3,7 +3,10 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { clearTokens, setTokens } from '../api/tokens.js'
+import { librarianScopes } from '../api/mock/data.js'
 import Users from './Users.jsx'
+
+const initialScopes = librarianScopes.map((item) => ({ ...item, category_ids: [...item.category_ids] }))
 
 const signInAs = (id) => setTokens({ access: `mock-access-${id}-1`, refresh: `mock-refresh-${id}` })
 
@@ -16,7 +19,14 @@ function renderUsers() {
 }
 
 describe('پنل کاربران و نقش‌ها (F5)', () => {
-  beforeEach(() => clearTokens())
+  beforeEach(() => {
+    clearTokens()
+    librarianScopes.splice(
+      0,
+      librarianScopes.length,
+      ...initialScopes.map((item) => ({ ...item, category_ids: [...item.category_ids] })),
+    )
+  })
 
   it('فهرست کاربران را با نقش و وضعیت نشان می‌دهد', async () => {
     signInAs(1)
@@ -149,5 +159,49 @@ describe('پنل کاربران و نقش‌ها (F5)', () => {
 
     expect(await screen.findByText('فهرست کاربران بارگذاری نشد')).toBeInTheDocument()
     expect(screen.getByText(/فقط برای مدیر سامانه است/)).toBeInTheDocument()
+  })
+
+  it('ستون حدود اختیار و درخت دسته‌ها را برای کتابدار نشان می‌دهد', async () => {
+    signInAs(1)
+    const user = userEvent.setup()
+    renderUsers()
+
+    const scopedRow = (await screen.findByText('librarian_scoped@example.com')).closest('tr')
+    expect(within(scopedRow).getByText('فقط این دسته‌ها')).toBeInTheDocument()
+    const freeRow = screen.getByText('librarian@example.com').closest('tr')
+    expect(within(freeRow).getByText('بدون محدودیت')).toBeInTheDocument()
+
+    await user.click(within(scopedRow).getByRole('button', { name: 'حدود اختیار librarian_scoped' }))
+    const dialog = await screen.findByRole('dialog', { name: 'حدود اختیار «librarian_scoped»' })
+    expect(await within(dialog).findByRole('radio', { name: 'فقط این دسته‌ها' })).toBeChecked()
+    expect(within(dialog).getByRole('checkbox', { name: 'ادبیات' })).toBeChecked()
+    expect(within(dialog).getByRole('checkbox', { name: 'رمان' })).not.toBeChecked()
+    expect(within(dialog).getByRole('checkbox', { name: 'تاریخ' })).not.toBeChecked()
+  })
+
+  it('حالت محدود با فهرست خالی هشدار می‌دهد و ذخیره حدود اختیار فهرست را تازه می‌کند', async () => {
+    signInAs(1)
+    const user = userEvent.setup()
+    renderUsers()
+
+    const row = (await screen.findByText('librarian@example.com')).closest('tr')
+    await user.click(within(row).getByRole('button', { name: 'حدود اختیار librarian' }))
+    const dialog = await screen.findByRole('dialog', { name: 'حدود اختیار «librarian»' })
+    await within(dialog).findByRole('radio', { name: 'بدون محدودیت' })
+
+    await user.click(within(dialog).getByRole('radio', { name: 'فقط این دسته‌ها' }))
+    expect(
+      within(dialog).getByText(/حالت محدودشده با فهرست خالی یعنی «فقط منابع ساخته‌ی خودش»/),
+    ).toBeInTheDocument()
+
+    await user.click(within(dialog).getByRole('checkbox', { name: 'تاریخ' }))
+    expect(within(dialog).queryByText(/حالت محدودشده با فهرست خالی/)).not.toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: 'ذخیره حدود اختیار' }))
+
+    expect(await screen.findByText('حدود اختیار «librarian» ذخیره شد.')).toBeInTheDocument()
+    await waitFor(() =>
+      expect(within(screen.getByText('librarian@example.com').closest('tr')).getByText('فقط این دسته‌ها')).toBeInTheDocument(),
+    )
+    expect(librarianScopes.find((item) => item.user_id === 2)?.category_ids).toEqual([2])
   })
 })
