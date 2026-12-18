@@ -1,0 +1,23 @@
+.discussion { border-top: 1px solid var(--border); margin-block: 36px; padding-top: 10px; }
+.discussion h2 small, .opinion__line span {
+  display: inline-block; font-size: .8rem; color: var(--text-muted);
+  background: var(--surface-2); padding: 2px 10px; border-radius: 20px;
+}
+.discussion__form { margin-block: 16px 24px; }
+.discussion__form label { font-weight: 600; }
+.discussion__form textarea {
+  display: block; margin: 8px 0; width: 100%; padding: 14px; color: var(--text);
+  background: var(--surface); border: 1px solid var(--border-strong); border-radius: 14px;
+  resize: vertical; font: inherit; font-weight: 400;
+}
+.discussion__form > div, .opinion__line { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.discussion__form small { margin-inline-end: auto; color: var(--text-muted); }
+.discussion__form [role="alert"] { color: var(--danger); }
+.discussion__thread { margin-block: 24px; }
+.opinion { padding: 18px; border-radius: 16px; border: 1px solid var(--border); overflow-wrap: anywhere; }
+.opinion__line bdi { font-weight: 700; }
+.opinion__line time { margin-inline-start: auto; font-size: .8rem; color: var(--text-muted); }
+.opinion p { white-space: pre-wrap; margin: 12px 0 0; line-height: 2; }
+.opinion--staff { background: var(--accent-soft); border-inline-start: 4px solid var(--accent); }
+.opinion--staff span { color: var(--on-accent); background: var(--accent); font-weight: 600; }
+.opinion + .opinion { margin: 10px 0; margin-inline-start: clamp(14px, 5vw, 56px); }
