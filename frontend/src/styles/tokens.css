@@ -1,11 +1,11 @@
 :root {
   color-scheme: light dark;
 
-  --bg: #f7f6f2;
+  --bg: #ffffff;
   --surface: #ffffff;
-  --surface-2: #f2f1ec;
-  --border: #e4e2da;
-  --border-strong: #c9c7bd;
+  --surface-2: #f5f6fa;
+  --border: #e6e8f0;
+  --border-strong: #cfd3e0;
 
   --text: #1c1b1f;
   --text-muted: #5f5e68;
@@ -20,6 +20,26 @@
   --success-soft: #e8f5e9;
   --warning: #b26a00;
   --warning-soft: #fff6e5;
+
+  --accent: #3d3ba0;
+  --accent-hover: #302e85;
+  --on-accent: #ffffff;
+  --accent-soft: #ecebfa;
+  --hero-highlight: #8b7cf0;
+  --hero-overlay: linear-gradient(90deg, rgb(20 20 50 / 10%) 0%, rgb(38 36 92 / 88%) 55%, rgb(38 36 92 / 96%) 100%);
+  --hero-bg: #2a2860;
+  --hero-input-bg: #ffffff;
+  --hero-input-text: #1c1b1f;
+  --hero-input-placeholder: #77757f;
+  --container-wide: 1200px;
+
+  --on-cover: #ffffff;
+  --cover-1: linear-gradient(135deg, #6d5bd0, #a78bfa);
+  --cover-2: linear-gradient(135deg, #2f6f9f, #5db0d6);
+  --cover-3: linear-gradient(135deg, #2e7d61, #6fc49b);
+  --cover-4: linear-gradient(135deg, #a3523b, #e39b7b);
+  --cover-5: linear-gradient(135deg, #8a3d78, #d784bd);
+  --cover-6: linear-gradient(135deg, #8a6a2f, #d8b96a);
 
   --space-1: 4px;
   --space-2: 8px;
@@ -72,6 +92,16 @@
     --success-soft: #1d2e1f;
     --warning: #ffcc80;
     --warning-soft: #3a2c13;
+    --accent: #a9a6f0;
+    --accent-hover: #c2c0f5;
+    --on-accent: #15141a;
+    --accent-soft: #272546;
+    --cover-1: linear-gradient(135deg, #4b3f96, #7466c4);
+    --cover-2: linear-gradient(135deg, #265474, #4683a0);
+    --cover-3: linear-gradient(135deg, #245c48, #4a8f70);
+    --cover-4: linear-gradient(135deg, #7a3d2c, #b0745c);
+    --cover-5: linear-gradient(135deg, #663057, #a0658e);
+    --cover-6: linear-gradient(135deg, #665022, #a58c4e);
     --shadow-1: 0 1px 2px rgb(0 0 0 / 40%);
     --shadow-2: 0 4px 16px rgb(0 0 0 / 50%);
   }
@@ -95,6 +125,17 @@
   --success-soft: #1d2e1f;
   --warning: #ffcc80;
   --warning-soft: #3a2c13;
+  --accent: #a9a6f0;
+  --accent-hover: #c2c0f5;
+  --on-accent: #15141a;
+  --accent-soft: #272546;
+  --on-cover: #ffffff;
+  --cover-1: linear-gradient(135deg, #4b3f96, #7466c4);
+  --cover-2: linear-gradient(135deg, #265474, #4683a0);
+  --cover-3: linear-gradient(135deg, #245c48, #4a8f70);
+  --cover-4: linear-gradient(135deg, #7a3d2c, #b0745c);
+  --cover-5: linear-gradient(135deg, #663057, #a0658e);
+  --cover-6: linear-gradient(135deg, #665022, #a58c4e);
 }
 [data-theme="light"] {
   color-scheme: light;
