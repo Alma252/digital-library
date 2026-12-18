@@ -1480,6 +1480,71 @@ describe('mock: دسته‌بندی و برچسب (بخش ۱ قرارداد ۲.�
   })
 })
 
+
+describe('mock: پیشنهاد عبارت (بخش ۷ قرارداد ۲.۱)', () => {
+  beforeEach(() => {
+    clearTokens()
+    // تست‌های قبلی ممکن است منبعی را حذف‌نرم‌شده رها کرده باشند.
+    for (const resource of resources) {
+      resource.is_deleted = false
+      delete resource.deleted_at
+    }
+  })
+
+  it('اعتبارسنجی q و limit و شکل پاسخ', async () => {
+    expect((await failure(() => mock.suggestResources({ q: 'ا' }))).fieldErrors.q).toBeTruthy()
+    expect((await failure(() => mock.suggestResources({ q: '،،' }))).fieldErrors.q).toBeTruthy()
+    expect((await failure(() => mock.suggestResources({ q: 'x'.repeat(101) }))).fieldErrors.q).toBeTruthy()
+    expect((await failure(() => mock.suggestResources({ q: 'تار', limit: '0' }))).fieldErrors.limit).toBeTruthy()
+    expect((await failure(() => mock.suggestResources({ q: 'تار', limit: 'abc' }))).fieldErrors.limit).toBeTruthy()
+
+    const result = await mock.suggestResources({ q: 'تار', limit: 100 })
+    expect(result.query).toBe('تار')
+    expect(Object.keys(result).sort()).toEqual(['corrections', 'query', 'related'])
+    expect(result.related.length).toBeLessThanOrEqual(10)
+    expect(result.related.every((row) => Object.keys(row).sort().join(',') === 'text,type')).toBe(true)
+  })
+
+  it('related با پیشوند آخرین کلمه، نوع‌ها و اصلاح ثابت غلط', async () => {
+    const data = await mock.suggestResources({ q: 'تاریخ معاصر' })
+    expect(data.related[0]).toEqual({ text: 'تاریخ معاصر ایران', type: 'title' })
+    expect(data.corrections).toEqual([])
+
+    expect((await mock.suggestResources({ q: 'سارا' })).related).toContainEqual({
+      text: 'سارا محمدی',
+      type: 'author',
+    })
+    expect((await mock.suggestResources({ q: 'کلید' })).related).toContainEqual({
+      text: 'کلیدواژه',
+      type: 'keyword',
+    })
+
+    const corrected = await mock.suggestResources({ q: 'تاریح معاصر' })
+    expect(corrected.query).toBe('تاریح معاصر')
+    expect(corrected.corrections).toEqual([{ text: 'تاریخ معاصر', source: 'title' }])
+
+    const missing = await mock.suggestResources({ q: 'ناموجود' })
+    expect(missing.corrections).toEqual([])
+    expect(missing.related).toEqual([])
+  })
+
+  it('پیش‌نویس و محرمانه برای مهمان پیشنهاد نمی‌شود ولی مدیر می‌بیند', async () => {
+    const guestDraft = await mock.suggestResources({ q: 'Learning' })
+    expect(guestDraft.related.some((row) => row.text === 'Learning React Step by Step')).toBe(false)
+    expect((await mock.suggestResources({ q: 'نقد ادبی' })).related).toEqual([])
+
+    await loginAs('admin', 'admin1234')
+    expect((await mock.suggestResources({ q: 'Learning' })).related).toContainEqual({
+      text: 'Learning React Step by Step',
+      type: 'title',
+    })
+    expect((await mock.suggestResources({ q: 'نقد ادبی' })).related).toContainEqual({
+      text: 'نقد ادبی معاصر',
+      type: 'title',
+    })
+  })
+})
+
 describe('mock: گزارش‌ها (بخش ۶ قرارداد ۲.۱)', () => {
   beforeEach(() => {
     clearTokens()

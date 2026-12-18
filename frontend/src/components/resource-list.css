@@ -436,3 +436,67 @@ select.field__input {
   padding-inline: 8px;
   cursor: pointer;
 }
+
+/* ───── پیشنهاد عبارت زیر نوار جست‌وجو ───── */
+
+.search-suggest {
+  position: relative;
+}
+
+.search-suggest__panel {
+  position: absolute;
+  inset-inline: 0;
+  top: calc(100% + 4px);
+  z-index: 20;
+  padding: 8px;
+  background: var(--surface, #fff);
+  border: 1px solid var(--border, #e4e2da);
+  border-radius: var(--radius, 10px);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 12%);
+}
+
+.search-suggest__correction {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  align-items: center;
+  margin: 0 0 8px;
+  font-size: 0.9rem;
+}
+
+.search-suggest__apply {
+  min-height: 36px;
+}
+
+.search-suggest__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.search-suggest__option {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 40px;
+  padding: 4px 8px;
+  cursor: pointer;
+  border-radius: var(--radius-sm, 6px);
+}
+
+.search-suggest__option:hover,
+.search-suggest__option[aria-selected='true'] {
+  background: var(--primary-soft, #e8edf8);
+}
+
+.search-suggest__option[aria-selected='true'] {
+  font-weight: 600;
+}
+
+.search-suggest__type {
+  flex-shrink: 0;
+  font-size: var(--text-xs, 0.75rem);
+  color: var(--text-muted, #6b6a75);
+  white-space: nowrap;
+}

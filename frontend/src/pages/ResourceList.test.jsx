@@ -91,7 +91,7 @@ describe('صفحه فهرست منابع (VIEW-01، VIEW-04، SRCH)', () => {
   it('جست‌وجو بعد از مکث تایپ اعمال می‌شود و «ي» عربی هم پیدا می‌کند', async () => {
     renderList()
     await screen.findByText(/صفحه ۱ از ۲/)
-    await userEvent.type(screen.getByRole('searchbox'), 'تاريخ')
+    await userEvent.type(screen.getByRole('combobox', { name: /جست‌وجو در عنوان/ }), 'تاريخ')
     await waitFor(() => expect(where()).toContain('search='), { timeout: 2000 })
     expect((await screen.findAllByRole('link', { name: /تاریخ معاصر ایران/ })).length).toBeGreaterThan(0)
   })
@@ -106,7 +106,7 @@ describe('صفحه فهرست منابع (VIEW-01، VIEW-04، SRCH)', () => {
 
     await screen.findByText(/صفحه ۱ از ۲/)
     expect(where()).toBe('/')
-    expect(screen.getByRole('searchbox')).toHaveValue('')
+    expect(screen.getByRole('combobox', { name: /جست‌وجو در عنوان/ })).toHaveValue('')
   })
 
   it('خطای سرور: پیام جدا با «تلاش دوباره»', async () => {

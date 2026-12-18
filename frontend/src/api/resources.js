@@ -16,6 +16,12 @@ export const getResource = (id) => (USE_MOCK ? mock.getResource(id) : data(clien
 
 export const listCategories = () => (USE_MOCK ? mock.listCategories() : data(client.get('/categories/')))
 
+// بخش ۷ قرارداد ۲.۱: پیشنهاد عبارت (عمومی)
+// params: { q, limit } — لغو درخواست قبلی با AbortSignal
+// نتیجه: { query, corrections: [{ text, source }], related: [{ text, type }] }
+export const suggestResources = (params, signal) =>
+  USE_MOCK ? mock.suggestResources(params) : data(client.get('/resources/suggest/', { params, signal }))
+
 // بخش ۱ قرارداد ۲.۱: جست‌وجوی عمومی برچسب برای فرم منبع (آرایه‌ی ساده)
 // params: { search }
 export const listTags = (params) =>

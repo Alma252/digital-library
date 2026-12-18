@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { suggestResources } from '../api/resources.js'
 import { faNumber } from '../utils/format.js'
 import {
   ACCESS_POLICY_LABELS,
@@ -22,6 +23,10 @@ const ORDERING_LABELS = {
   '-publication_year': 'سال انتشار (نزولی)',
 }
 
+const SUGGEST_DELAY_MS = 250
+const SUGGEST_TYPE_LABELS = { title: 'عنوان', author: 'نویسنده', keyword: 'کلیدواژه' }
+const SUGGEST_LISTBOX_ID = 'filter-search-listbox'
+
 /**
  * نوار جست‌وجو و فیلتر. مقدارها از URL می‌آیند (values) و تغییرها با onChange به صفحه برمی‌گردند.
  * تغییر هر فیلتر صفحه را به ۱ برمی‌گرداند (page: '').
@@ -39,11 +44,24 @@ export default function ResourceFilters({
 }) {
   const [searchText, setSearchText] = useState(values.search)
   const [syncedSearch, setSyncedSearch] = useState(values.search)
+  const [suggestions, setSuggestions] = useState(null)
+  const [suggestOpen, setSuggestOpen] = useState(false)
+  const [activeIndex, setActiveIndex] = useState(-1)
+  const [suggestTyping, setSuggestTyping] = useState(false)
+  const searchRef = useRef(null)
 
   // وقتی URL عوض شد (دکمه برگشت مرورگر، پاک‌کردن فیلترها)، کادر جست‌وجو هم هماهنگ شود
   if (values.search !== syncedSearch) {
     setSyncedSearch(values.search)
-    setSearchText(values.search)
+    // تغییر ناشی از همان تایپ کاربر است؛ پیشنهادها را باز نگه دار.
+    // فقط تغییر بیرونی (برگشت مرورگر، پاک‌کردن فیلترها) کادر را هماهنگ و پیشنهادها را بسته می‌کند.
+    if (values.search !== searchText.trim()) {
+      setSearchText(values.search)
+      setSuggestTyping(false)
+      setSuggestions(null)
+      setSuggestOpen(false)
+      setActiveIndex(-1)
+    }
   }
 
   // جست‌وجو ۴۰۰ میلی‌ثانیه بعد از آخرین تایپ اعمال می‌شود (Enter فوراً اعمال می‌کند)
@@ -53,13 +71,121 @@ export default function ResourceFilters({
     return () => clearTimeout(timer)
   }, [searchText, values.search, onChange])
 
+  // پیشنهاد عبارت (بخش ۷ قرارداد ۲.۱): تأخیر ۲۵۰ms و لغو درخواست قبلی.
+  // برای q کمتر از ۲ نویسه یا بیش از ۱۰۰ نویسه درخواست فرستاده نمی‌شود.
+  useEffect(() => {
+    if (!suggestTyping) return undefined
+    const query = searchText.trim()
+    if (query.length < 2 || query.length > 100 || !/[\p{L}\p{N}]/u.test(query)) {
+      return undefined
+    }
+    let cancelled = false
+    const controller = new AbortController()
+    const timer = setTimeout(() => {
+      suggestResources({ q: query }, controller.signal)
+        .then((payload) => {
+          if (cancelled) return
+          const corrections = Array.isArray(payload?.corrections) ? payload.corrections : []
+          const related = Array.isArray(payload?.related) ? payload.related : []
+          if (corrections.length === 0 && related.length === 0) {
+            setSuggestions(null)
+            setSuggestOpen(false)
+          } else {
+            setSuggestions({ corrections, related })
+            setSuggestOpen(true)
+          }
+          setActiveIndex(-1)
+        })
+        // ۴۲۹ و قطع شبکه برای پیشنهاد خطای بزرگ نشان نمی‌دهد؛ فقط پیشنهادها پنهان می‌شوند.
+        .catch(() => {
+          if (cancelled) return
+          setSuggestions(null)
+          setSuggestOpen(false)
+          setActiveIndex(-1)
+        })
+    }, SUGGEST_DELAY_MS)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+      controller.abort()
+    }
+  }, [searchText, suggestTyping])
+
+  const suggestionsVisible = suggestOpen && Boolean(suggestions)
+  const relatedOptions = suggestions?.related ?? []
+  const correctionOptions = suggestions?.corrections ?? []
+
+  function handleSearchChange(event) {
+    setSearchText(event.target.value)
+    setSuggestTyping(true)
+    setSuggestions(null)
+    setSuggestOpen(false)
+    setActiveIndex(-1)
+  }
+
+  function applySuggestion(text) {
+    const next = String(text ?? '').trim()
+    setSearchText(next)
+    setSuggestTyping(false)
+    setSuggestions(null)
+    setSuggestOpen(false)
+    setActiveIndex(-1)
+    onChange({ search: next, page: '' })
+    searchRef.current?.focus()
+  }
+
+  function handleSearchKeyDown(event) {
+    if (event.key === 'Escape') {
+      if (suggestOpen) {
+        event.preventDefault()
+        setSuggestOpen(false)
+        setActiveIndex(-1)
+      }
+      return
+    }
+    if (relatedOptions.length === 0) return
+    if (event.key === 'ArrowDown') {
+      event.preventDefault()
+      if (!suggestOpen) {
+        setSuggestOpen(true)
+        setActiveIndex(0)
+      } else {
+        setActiveIndex((current) => (current < relatedOptions.length - 1 ? current + 1 : 0))
+      }
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault()
+      if (!suggestOpen) {
+        setSuggestOpen(true)
+        setActiveIndex(relatedOptions.length - 1)
+      } else {
+        setActiveIndex((current) => (current <= 0 ? relatedOptions.length - 1 : current - 1))
+      }
+    } else if (
+      event.key === 'Enter' &&
+      suggestionsVisible &&
+      activeIndex >= 0 &&
+      activeIndex < relatedOptions.length
+    ) {
+      event.preventDefault()
+      applySuggestion(relatedOptions[activeIndex].text)
+    }
+  }
+
   function handleSubmit(event) {
     event.preventDefault()
+    setSuggestTyping(false)
+    setSuggestions(null)
+    setSuggestOpen(false)
+    setActiveIndex(-1)
     onChange({ search: searchText.trim(), page: '' })
   }
 
   function handleClear() {
     setSearchText('')
+    setSuggestTyping(false)
+    setSuggestions(null)
+    setSuggestOpen(false)
+    setActiveIndex(-1)
     onClear()
   }
 
@@ -74,16 +200,78 @@ export default function ResourceFilters({
             ? 'جست‌وجو بر اساس عنوان یا نام نویسنده'
             : 'جست‌وجو در عنوان، نویسنده، ناشر، کلیدواژه و توضیحات'}
         </label>
-        <input
-          id="filter-search"
-          type="search"
-          className={errors.search ? 'field__input field__input--invalid' : 'field__input'}
-          value={searchText}
-          onChange={(event) => setSearchText(event.target.value)}
-          autoComplete="off"
-          aria-invalid={errors.search ? 'true' : undefined}
-          aria-describedby={errors.search ? 'filter-search-error' : undefined}
-        />
+        <div className="search-suggest">
+          <input
+            id="filter-search"
+            ref={searchRef}
+            type="search"
+            role="combobox"
+            className={errors.search ? 'field__input field__input--invalid' : 'field__input'}
+            value={searchText}
+            onChange={handleSearchChange}
+            onKeyDown={handleSearchKeyDown}
+            autoComplete="off"
+            aria-autocomplete="list"
+            aria-haspopup="listbox"
+            aria-expanded={suggestionsVisible}
+            aria-controls={
+              suggestionsVisible && relatedOptions.length > 0 ? SUGGEST_LISTBOX_ID : undefined
+            }
+            aria-activedescendant={
+              suggestionsVisible && activeIndex >= 0 ? `filter-search-option-${activeIndex}` : undefined
+            }
+            aria-invalid={errors.search ? 'true' : undefined}
+            aria-describedby={errors.search ? 'filter-search-error' : undefined}
+          />
+
+          {suggestionsVisible && (
+            <div className="search-suggest__panel">
+              {correctionOptions.length > 0 && (
+                <div className="search-suggest__corrections" role="group" aria-label="پیشنهاد اصلاح املا">
+                  {correctionOptions.map((item) => (
+                    <p key={item.text} className="search-suggest__correction">
+                      منظور شما «<bdi>{item.text}</bdi>» بود؟{' '}
+                      <button
+                        type="button"
+                        className="link-button search-suggest__apply"
+                        onClick={() => applySuggestion(item.text)}
+                      >
+                        جست‌وجو با «{item.text}»
+                      </button>
+                    </p>
+                  ))}
+                </div>
+              )}
+
+              {relatedOptions.length > 0 && (
+                <ul
+                  id={SUGGEST_LISTBOX_ID}
+                  role="listbox"
+                  aria-label="پیشنهادهای جست‌وجو"
+                  className="search-suggest__list"
+                >
+                  {relatedOptions.map((item, index) => (
+                    <li
+                      key={`${item.type}:${item.text}`}
+                      id={`filter-search-option-${index}`}
+                      role="option"
+                      aria-selected={index === activeIndex}
+                      className="search-suggest__option"
+                      onMouseDown={(event) => event.preventDefault()}
+                      onMouseEnter={() => setActiveIndex(index)}
+                      onClick={() => applySuggestion(item.text)}
+                    >
+                      <span className="search-suggest__text">{item.text}</span>
+                      <span className="search-suggest__type">
+                        {SUGGEST_TYPE_LABELS[item.type] ?? item.type}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+        </div>
         {errors.search && (
           <p className="field__error" id="filter-search-error">
             {errors.search}
