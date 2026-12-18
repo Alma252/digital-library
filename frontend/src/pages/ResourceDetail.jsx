@@ -1,3 +1,5 @@
+import Discussion from '../components/Discussion.jsx'
+import { bookDiscussion } from '../api/discussion.js'
 import { Fragment, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import ResourceCover from '../components/ResourceCover.jsx'
@@ -386,6 +388,7 @@ export default function ResourceDetail() {
         </div>
       )}
       {content}
+      {resource?.status === "published" && <Discussion key={id + ":" + user?.id} id={id} request={bookDiscussion} />}
     </article>
   )
 }

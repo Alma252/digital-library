@@ -1,0 +1,69 @@
+.journal { overflow-wrap: anywhere; }
+.journal__head, .journal__meta, .journal__rate {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 12px;
+}
+.journal__head, .journal__rate { justify-content: space-between; margin-block: 16px 28px; }
+.journal__head h1 { margin: 0; }
+.journal__topics { display: flex; overflow-x: auto; gap: 10px; scrollbar-width: thin; border-bottom: 1px solid var(--border); }
+.journal__topics button {
+  flex: none; background: none; font: inherit; color: var(--text-muted); padding: 10px 14px;
+  border: none; border-bottom: 3px solid transparent; cursor: pointer;
+}
+.journal__topics button:hover { color: var(--accent); }
+.journal__topics button[aria-pressed=true] { border-color: var(--accent); color: var(--accent); font-weight: bold; }
+.journal__row {
+  position: relative; display: grid; align-items: center; grid-template-columns: minmax(0, 1fr) clamp(112px, 23vw, 224px);
+  gap: clamp(14px, 4vw, 42px); padding-block: 30px; border-bottom: 1px solid var(--border);
+}
+.journal__row h2 { margin: 12px 0 0; }
+.journal__row h2 a { color: var(--text); text-decoration: none; }
+.journal__row h2 a::after { content: ''; position: absolute; inset: 0; }
+.journal__row h2 a:hover { color: var(--accent); }
+.journal__row p, .journal__empty { color: var(--text-muted); line-height: 2; }
+.journal__empty { padding: 40px 12px; text-align: center; background: var(--surface-2); border-radius: var(--radius-lg); }
+.journal__art { width: 100%; border-radius: 18px; }
+.journal__meta, .journal__score { color: var(--text-muted); font-size: .88rem; }
+.journal__meta strong { color: var(--accent); background: var(--accent-soft); padding: 3px 12px; border-radius: 18px; }
+.journal--read, .journal__editor { max-width: 760px; margin-inline: auto; }
+.journal--read h1 { margin: 18px 0; }
+.journal__body { line-height: 2.3; font-size: 1.12rem; white-space: pre-wrap; margin-block-end: 32px; }
+.journal__rate { padding: 16px 20px; border-radius: 16px; background: var(--surface-2); }
+.journal__stars { display: flex; }
+.journal__stars button {
+  font-size: 1.8rem; color: var(--text-muted); background: none; border: 0; padding: 0; width: 40px; height: 44px; cursor: pointer;
+}
+.journal__stars button.lit, .journal__stars button:hover, .journal__score span { color: var(--warning); }
+.journal__stars:has(button:hover) button { color: var(--text-muted); }
+.journal__stars:has(button:hover) button:is(:hover, :has(~ button:hover)) { color: var(--warning); }
+.journal__editor label { display: grid; gap: 6px; margin-block: 18px; }
+.journal__editor textarea.field__input { padding: 16px; line-height: 2; resize: vertical; }
+.journal [role=alert] { color: var(--danger); }
+@media (max-width: 520px) {
+  .journal__row { align-items: start; padding-block: 20px; }
+  .journal__row h2 { font-size: 1.1rem; }
+  .journal__row p { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .journal__meta { gap: 6px; font-size: .78rem; }
+}
+
+.journal__thumbnail {
+  width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 12px;
+  background: var(--surface-2);
+}
+.journal__banner {
+  display: block; width: 100%; height: auto; max-height: 72vh; object-fit: contain;
+  border-radius: 14px; margin: 24px auto 28px;
+}
+.journal-image {
+  min-inline-size: 0; margin: 22px 0; padding: 18px; border: 1px dashed var(--border-strong);
+  border-radius: 16px; background: var(--surface-2);
+}
+.journal-image legend { font-weight: 650; padding-inline: 8px; }
+.journal-image small { font-weight: 400; color: var(--text-muted); }
+.journal-image > small { display: block; margin-top: 10px; }
+.journal-image > div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.journal-image button svg { margin-inline-end: 6px; vertical-align: middle; }
+.journal-image img { display: block; max-width: 100%; max-height: 280px; border-radius: 10px; margin: 0 auto 16px; }
+@media (max-width: 520px) {
+  .journal__thumbnail { margin-top: 4px; border-radius: 8px; }
+  .journal__banner { margin-block: 16px 20px; border-radius: 10px; }
+}
