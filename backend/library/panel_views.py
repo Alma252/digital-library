@@ -2,11 +2,11 @@ from django.contrib.postgres.aggregates import StringAgg
 from django.contrib.postgres.search import SearchVector
 from django.db.models import Exists, OuterRef, Prefetch, Subquery
 from rest_framework import serializers
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.generics import ListAPIView
 from rest_framework.permissions import IsAuthenticated
 
-from users.permissions import IsLibrarianOrAdmin
+from users.permissions import IsAdmin, IsLibrarianOrAdmin
 
 from . import access
 from .models import Author, FileVersion, Resource, ResourceFile, Tag
@@ -19,6 +19,7 @@ NO_FILE = "no_file"
 
 
 class PanelResourceFilters(serializers.Serializer):
+    deleted = serializers.ChoiceField(choices=("true", "false"), required=False)
     search = serializers.CharField(required=False, allow_blank=True)
     status = serializers.ChoiceField(choices=Resource.Status.values, required=False, allow_blank=True)
     access_policy = serializers.ChoiceField(
@@ -78,18 +79,31 @@ class PanelResourceSerializer(serializers.ModelSerializer):
         return PanelFileSerializer(versions, many=True, context=self.context).data
 
 
+class DeletedPanelResourceSerializer(PanelResourceSerializer):
+    class Meta(PanelResourceSerializer.Meta):
+        fields = PanelResourceSerializer.Meta.fields + ("deleted_at",)
+
+
 class PanelResourceList(ListAPIView):
     permission_classes = [IsAuthenticated, IsLibrarianOrAdmin]
     pagination_class = ResourcePagination
     serializer_class = PanelResourceSerializer
     http_method_names = ["get", "head", "options"]
 
+    def get_serializer_class(self):
+        if self.request.query_params.get("deleted") == "true":
+            return DeletedPanelResourceSerializer
+        return super().get_serializer_class()
+
     def get_queryset(self):
         filters = PanelResourceFilters(data=self.request.query_params)
         filters.is_valid(raise_exception=True)
         params = filters.validated_data
+        deleted = params.get("deleted") == "true"
+        if deleted and not IsAdmin().has_permission(self.request, self):
+            raise PermissionDenied()
         queryset = Resource.objects.filter(
-            is_deleted=False,
+            is_deleted=deleted,
             **{name: params[name] for name in ("status", "access_policy", "language") if params.get(name)},
         )
         queryset = queryset.filter(access.manageable_filter_q(self.request.user)).distinct()
