@@ -10,9 +10,12 @@ export default function ResourceListSkeleton({ count = 6 }) {
       <ul className="resource-grid" aria-hidden="true">
         {Array.from({ length: count }, (_, index) => (
           <li key={index} className="resource-card resource-card--skeleton">
-            <span className="skeleton skeleton--title" />
-            <span className="skeleton skeleton--line" />
-            <span className="skeleton skeleton--tags" />
+            <span className="skeleton skeleton--cover" />
+            <div className="resource-card__body">
+              <span className="skeleton skeleton--title" />
+              <span className="skeleton skeleton--line" />
+              <span className="skeleton skeleton--tags" />
+            </div>
           </li>
         ))}
       </ul>
