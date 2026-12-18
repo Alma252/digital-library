@@ -3,6 +3,7 @@ from django.utils import timezone
 from rest_framework import serializers
 
 from . import access
+from .cover_storage import cover_url
 from .models import Author, Category, FileVersion, Plan, Resource, Subscription, Tag
 
 User = get_user_model()
@@ -30,6 +31,7 @@ class CategoryLookupSerializer(serializers.ModelSerializer):
         fields = ["id", "name", "parent"]
 
 class ResourceListSerializer(serializers.ModelSerializer):
+    cover_image = serializers.SerializerMethodField()
     authors = AuthorSerializer(many=True, read_only=True)
     categories = CategorySerializer(many=True, read_only=True)
     tags = serializers.SerializerMethodField()
@@ -41,6 +43,7 @@ class ResourceListSerializer(serializers.ModelSerializer):
         fields = [
             "id",
             "title",
+            "cover_image",
             "authors",
             "publication_year",
             "calendar",
@@ -52,6 +55,9 @@ class ResourceListSerializer(serializers.ModelSerializer):
             "status",
             "access_policy",
         ]
+
+    def get_cover_image(self, resource):
+        return cover_url(resource)
 
     def get_tags(self, resource):
         # مرتب بر اساس نام؛ با prefetch_related("tags") کوئری اضافه نمی‌زند

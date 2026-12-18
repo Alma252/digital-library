@@ -459,7 +459,7 @@ class ResourceContractTests(APITestCase):
         self.assertEqual(response.data["files"][0]["file_type"], "pdf")
         self.assertEqual(response.data["files"][0]["size"], 200)
         self.assertEqual(response.data["files"][0]["processing_status"], "ready")
-        self.assertNotIn("cover_image", response.data)
+        self.assertIsNone(response.data["cover_image"])
         self.assertIn("created_at", response.data)
         self.assertIn("updated_at", response.data)
 

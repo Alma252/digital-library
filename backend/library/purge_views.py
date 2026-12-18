@@ -14,6 +14,7 @@ from rest_framework.views import APIView
 from users.permissions import IsAdmin
 
 from .audit import log_action
+from .cover_storage import is_cover_key
 from .models import FileVersion, Resource
 
 logger = logging.getLogger(__name__)
@@ -75,6 +76,8 @@ class ResourcePurgeView(APIView):
                 )
             paths = set(FileVersion.objects.filter(file__resource_id=resource_id)
                         .values_list("stored_path", flat=True))
+            if is_cover_key(resource.cover_image):
+                paths.add(resource.cover_image)
             resource.delete()
             log_action(
                 request.user, "resource.purge", "resource", resource_id,

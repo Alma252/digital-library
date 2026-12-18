@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
-import { createResource, getResource, listAuthors, listCategories, listSimilarResources, listTags, updateResource, uploadResourceFile } from '../api/resources.js'
+import { createResource, getResource, listAuthors, listCategories, listSimilarResources, listTags, updateResource, uploadResourceCover, uploadResourceFile } from '../api/resources.js'
+import ResourceCover from '../components/ResourceCover.jsx'
 import ResourceFileField from '../components/ResourceFileField.jsx'
 import { useAuth } from '../context/useAuth.js'
 import { buildCategoryTree, expandCategoryIds, flattenCategoryTree } from '../utils/categoryTree.js'
@@ -10,6 +11,7 @@ import { describeUploadError } from '../utils/uploadErrors.js'
 import { STATUS_LABELS, label } from '../utils/labels.js'
 import '../components/forms.css'
 import '../components/resource-form.css'
+import '../components/resource-list.css'
 
 const EMPTY_SIMILAR = { title_matches: [], isbn_matches: [] }
 
@@ -55,6 +57,17 @@ function sameValue(left, right) {
   return String(left) === String(right)
 }
 
+function CoverPreview({ file }) {
+  const previewRef = useRef(null)
+  useEffect(() => {
+    const node = previewRef.current
+    const url = URL.createObjectURL(file)
+    node.src = url
+    return () => URL.revokeObjectURL(url)
+  }, [file])
+  return <img ref={previewRef} className="resource-card__cover" alt="پیش‌نمایش تصویر جلد" />
+}
+
 export default function ResourceForm() {
   const { id } = useParams()
   const navigate = useNavigate()
@@ -82,6 +95,10 @@ export default function ResourceForm() {
   const [file, setFile] = useState(null)
   const [fileError, setFileError] = useState(navUploadError)
   const [fileInvalid, setFileInvalid] = useState(false)
+  const [cover, setCover] = useState(null)
+  const [coverImage, setCoverImage] = useState(null)
+  const [coverError, setCoverError] = useState('')
+  const [draftId, setDraftId] = useState(null)
   const [currentFiles, setCurrentFiles] = useState([])
   const [similar, setSimilar] = useState(EMPTY_SIMILAR)
   const [similarFailed, setSimilarFailed] = useState(false)
@@ -101,6 +118,10 @@ export default function ResourceForm() {
         setCurrentFiles(resource?.files || [])
         setUpdatedAt(resource?.updated_at ?? null)
         setFile(null)
+        setCover(null)
+        setCoverImage(resource?.cover_image ?? null)
+        setCoverError('')
+        setDraftId(null)
         setFileInvalid(false)
         setFileError(navUploadError)
         const initial = resource ? resourceValues(resource) : EMPTY
@@ -257,7 +278,7 @@ export default function ResourceForm() {
   async function reloadResource() {
     setReloading(true)
     try {
-      const latest = await getResource(id)
+      const latest = await getResource(id || draftId)
       const serverValues = resourceValues(latest)
       const merged = { ...serverValues }
       const conflicts = []
@@ -273,6 +294,7 @@ export default function ResourceForm() {
       setNotManageable(Boolean(latest && latest.can_manage === false))
       setUpdatedAt(latest.updated_at)
       setCurrentFiles(latest.files || [])
+      setCoverImage(latest.cover_image ?? null)
       setConflictingFields(conflicts)
       setNeedsReload(false)
       setErrors({})
@@ -292,6 +314,22 @@ export default function ResourceForm() {
     setConflictingFields([])
   }
 
+  function selectCover(event) {
+    const selected = event.target.files?.[0]
+    event.target.value = ''
+    if (!selected) return
+    if (!selected.size || !/\.(?:jpe?g|png|webp)$/i.test(selected.name)) {
+      setCoverError('یک تصویر JPG، PNG یا WebP انتخاب کنید.')
+      return
+    }
+    if (selected.size > 5 * 1024 * 1024) {
+      setCoverError('حجم تصویر جلد باید حداکثر ۵ مگابایت باشد.')
+      return
+    }
+    setCover(selected)
+    setCoverError('')
+  }
+
   async function submit(event) {
     event.preventDefault()
     if (saving || reloading || needsReload || conflictingFields.length) return
@@ -303,6 +341,7 @@ export default function ResourceForm() {
       return
     }
     setFileError(null)
+    setCoverError('')
 
     const nextErrors = {}
     if (!values.title.trim()) nextErrors.title = ['عنوان الزامی است.']
@@ -321,18 +360,18 @@ export default function ResourceForm() {
     }
     setSaving(true)
     setSavedWarnings([])
-    let resourceId = id
+    let resourceId = id || draftId
     let responseWarnings = []
 
     try {
-      if (editing) {
+      if (resourceId) {
         const changes = Object.fromEntries(
           Object.entries(payload).filter(([field, value]) => {
             const previous = field === 'publication_year' ? original[field] || null : original[field]
             return !sameValue(value, previous)
           }),
         )
-        const updated = await updateResource(id, { ...changes, updated_at: updatedAt })
+        const updated = await updateResource(resourceId, { ...changes, updated_at: updatedAt })
         responseWarnings = Array.isArray(updated?.warnings) ? updated.warnings : []
         if (updated?.updated_at) {
           setUpdatedAt(updated.updated_at)
@@ -341,11 +380,14 @@ export default function ResourceForm() {
       } else {
         const created = await createResource(payload)
         resourceId = created.id
+        setDraftId(resourceId)
+        setUpdatedAt(created.updated_at)
+        setOriginal(resourceValues(created))
         responseWarnings = Array.isArray(created?.warnings) ? created.warnings : []
       }
     } catch (error) {
       const parsed = parseApiError(error)
-      if (editing && parsed.status === 409 && parsed.code === 'edit_conflict') setNeedsReload(true)
+      if (resourceId && parsed.status === 409 && parsed.code === 'edit_conflict') setNeedsReload(true)
       setErrors(parsed.fieldErrors || {})
       if (parsed.status === 403) {
         setFormError('این منبع در محدوده‌ی مدیریت شما نیست.')
@@ -354,6 +396,21 @@ export default function ResourceForm() {
       }
       setSaving(false)
       return
+    }
+
+    if (cover) {
+      try {
+        const updatedCover = await uploadResourceCover(resourceId, cover)
+        setCover(null)
+        setCoverImage(updatedCover.cover_image)
+        setUpdatedAt(updatedCover.updated_at)
+      } catch (error) {
+        const parsed = parseApiError(error)
+        setCoverError(parsed.fieldErrors.cover || parsed.message || 'بارگذاری تصویر جلد ناموفق بود.')
+        setSavedWarnings(responseWarnings)
+        setSaving(false)
+        return
+      }
     }
 
     if (file) {
@@ -533,6 +590,23 @@ export default function ResourceForm() {
           <label className="field__label" htmlFor="resource-policy">سیاست دسترسی</label>
           <select id="resource-policy" className="field__input" value={values.access_policy} onChange={(e) => update('access_policy', e.target.value)}>{POLICIES.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select>
         </div>
+        <div className="field">
+          <label className="field__label" htmlFor="resource-cover">تصویر جلد (اختیاری)</label>
+          {cover ? <CoverPreview file={cover} /> : coverImage && (
+            <ResourceCover id={id || draftId} title={values.title} image={coverImage} />
+          )}
+          <input id="resource-cover" type="file" className="field__input"
+            accept=".jpg,.jpeg,.png,.webp" onChange={selectCover} disabled={saving}
+            aria-describedby="resource-cover-help" />
+          <p id="resource-cover-help" className="field__hint">JPG، PNG یا WebP تا ۵ مگابایت</p>
+          {cover && (
+            <button type="button" className="btn" disabled={saving}
+              onClick={() => { setCover(null); setCoverError('') }}>
+              لغو انتخاب تصویر
+            </button>
+          )}
+          {coverError && <p className="field__error" role="alert">{coverError}</p>}
+        </div>
         <ResourceFileField
           editing={editing}
           files={currentFiles}
@@ -541,7 +615,7 @@ export default function ResourceForm() {
           onChange={handleFile}
           onCancel={handleFileCancel}
         />
-        <button type="submit" className="btn btn--primary btn--block" disabled={saving || reloading || needsReload || conflictingFields.length > 0}>{saving ? 'در حال ذخیره…' : editing ? 'ذخیره تغییرات' : 'ثبت منبع'}</button>
+        <button type="submit" className="btn btn--primary btn--block" disabled={saving || reloading || needsReload || conflictingFields.length > 0}>{saving ? 'در حال ذخیره…' : editing || draftId ? 'ذخیره تغییرات' : 'ثبت منبع'}</button>
       </form>
     </section>
   )

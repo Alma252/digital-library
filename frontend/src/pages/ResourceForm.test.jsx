@@ -11,6 +11,8 @@ const api = vi.hoisted(() => ({
   listCategories: vi.fn(),
   listTags: vi.fn(),
   uploadResourceFile: vi.fn(),
+  uploadResourceCover: vi.fn(),
+  getResourceCover: vi.fn(),
   listSimilarResources: vi.fn(),
 }))
 
@@ -579,4 +581,42 @@ describe('ResourceForm tags (بخش ۱ قرارداد ۲.۱)', () => {
     // برچسب انتخاب‌شده‌ی منبع حتی وقتی در نتیجه‌ی جست‌وجو نیست دیده می‌شود
     expect(screen.getByLabelText('تاریخی')).toBeChecked()
   })
+})
+
+
+it('retries a rejected cover on the same draft without creating a second resource', async () => {
+  const originalCreateUrl = URL.createObjectURL
+  const originalRevokeUrl = URL.revokeObjectURL
+  URL.createObjectURL = vi.fn(() => 'blob:cover-preview')
+  URL.revokeObjectURL = vi.fn()
+
+  try {
+    vi.clearAllMocks()
+    auth.user = { id: 1, username: 'admin', role: 'admin' }
+    api.listAuthors.mockResolvedValue([])
+    api.listCategories.mockResolvedValue([])
+    api.listSimilarResources.mockResolvedValue({ title_matches: [], isbn_matches: [] })
+    api.listTags.mockResolvedValue([])
+    api.createResource.mockResolvedValue(existingResource)
+    api.updateResource.mockResolvedValue(existingResource)
+    api.getResourceCover.mockResolvedValue(new Blob(['cover'], { type: 'image/webp' }))
+    api.uploadResourceCover.mockReset()
+      .mockRejectedValueOnce({ response: { status: 400, data: { errors: { cover: ['تصویر نامعتبر است.'] } } } })
+      .mockResolvedValueOnce({ cover_image: '/api/resources/123/cover/', updated_at: existingResource.updated_at })
+    const user = userEvent.setup()
+    renderForm('/resources/new')
+    await user.type(await screen.findByLabelText('عنوان *'), existingResource.title)
+    const cover = new File(['cover'], 'book.png', { type: 'image/png' })
+    await user.upload(screen.getByLabelText('تصویر جلد (اختیاری)'), cover)
+    expect(screen.getByRole('img', { name: 'پیش‌نمایش تصویر جلد' })).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'ثبت منبع' }))
+    expect(await screen.findByText('تصویر نامعتبر است.')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'ذخیره تغییرات' }))
+    expect(await screen.findByText('صفحه جزئیات')).toBeVisible()
+    expect(api.createResource).toHaveBeenCalledTimes(1)
+    expect(api.uploadResourceCover.mock.calls).toEqual([['123', cover], ['123', cover]])
+  } finally {
+    URL.createObjectURL = originalCreateUrl
+    URL.revokeObjectURL = originalRevokeUrl
+  }
 })

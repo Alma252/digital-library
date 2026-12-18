@@ -1,5 +1,6 @@
 import { Fragment, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
+import ResourceCover from '../components/ResourceCover.jsx'
 import ResourceActions from '../components/ResourceActions.jsx'
 import { archiveResource, deleteResource, publishResource } from '../api/resources.js'
 import { downloadResourceFile, saveBlob } from '../api/files.js'
@@ -139,7 +140,7 @@ export default function ResourceDetail() {
     const {
       title, authors, publisher, publication_year: year, calendar, language, categories, tags,
       keywords, description, isbn, status: resourceStatus, access_status: access,
-      permissions, files, created_at: createdAt, can_manage: canManageField,
+      permissions, files, created_at: createdAt, can_manage: canManageField, cover_image: coverImage,
     } = resource
 
     const meta = [
@@ -196,24 +197,27 @@ export default function ResourceDetail() {
     content = (
       <>
         <header className="detail__header">
-          <h1 dir="auto">{title}</h1>
-          {canManage && (
-            <Link className="detail__back" to={`/resources/${id}/edit`}>ویرایش منبع</Link>
-          )}
-          <p className="detail__authors">
-            {authors.length > 0
-              ? authors.map((author, index) => (
-                  <Fragment key={author.id}>
-                    {index > 0 && '، '}
-                    <bdi>{author.name}</bdi>
-                  </Fragment>
-                ))
-              : 'نویسنده نامشخص'}
-          </p>
-          <ul className="resource-card__badges">
-            <li className={`badge badge--access-${access}`}>{label(ACCESS_LABELS, access)}</li>
-            {resourceStatus !== 'published' && <li className="badge badge--status">{label(STATUS_LABELS, resourceStatus)}</li>}
-          </ul>
+          {coverImage && <ResourceCover id={id} title={title} image={coverImage} className="detail__cover" />}
+          <div className="detail__identity">
+            <h1 dir="auto">{title}</h1>
+            {canManage && (
+              <Link className="detail__back" to={`/resources/${id}/edit`}>ویرایش منبع</Link>
+            )}
+            <p className="detail__authors">
+              {authors.length > 0
+                ? authors.map((author, index) => (
+                    <Fragment key={author.id}>
+                      {index > 0 && '، '}
+                      <bdi>{author.name}</bdi>
+                    </Fragment>
+                  ))
+                : 'نویسنده نامشخص'}
+            </p>
+            <ul className="resource-card__badges">
+              <li className={`badge badge--access-${access}`}>{label(ACCESS_LABELS, access)}</li>
+              {resourceStatus !== 'published' && <li className="badge badge--status">{label(STATUS_LABELS, resourceStatus)}</li>}
+            </ul>
+          </div>
         </header>
 
         <ResourceActions

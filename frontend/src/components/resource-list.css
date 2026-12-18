@@ -452,13 +452,19 @@ select.field__input {
   display: grid;
   flex: none;
   place-items: center;
-  width: 190px;
+  width: 112px;
   height: 160px;
   object-fit: cover;
   color: var(--accent, #3d3ba0);
   background: linear-gradient(135deg, var(--accent-soft, #ecebfa), var(--surface-2, #f2f1ec));
   border-radius: var(--radius, 10px);
   box-shadow: inset 8px 0 0 rgb(0 0 0 / 10%);
+}
+
+img.resource-card__cover {
+  object-fit: contain;
+  box-shadow: none;
+  background: var(--surface-2);
 }
 
 .resource-card__cover--1 {
@@ -667,7 +673,7 @@ select.field__input {
 
 .skeleton--cover {
   flex: none;
-  width: 190px;
+  width: 112px;
   height: 160px;
   border-radius: var(--radius, 10px);
 }
