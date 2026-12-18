@@ -31,6 +31,20 @@ h2 { font-size: var(--text-xl); }
 
 p { text-wrap: pretty; }
 
+::selection {
+  background: var(--accent-soft);
+}
+
+:where(main [id]) {
+  scroll-margin-top: calc(var(--header-h) + var(--space-3));
+}
+
+.container--wide > h1 {
+  margin-block: var(--space-3) var(--space-5);
+  font-size: var(--text-2xl);
+  font-weight: 800;
+}
+
 a {
   color: var(--primary);
   text-underline-offset: 3px;

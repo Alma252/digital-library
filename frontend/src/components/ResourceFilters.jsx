@@ -27,6 +27,22 @@ const SUGGEST_DELAY_MS = 250
 const SUGGEST_TYPE_LABELS = { title: 'عنوان', author: 'نویسنده', keyword: 'کلیدواژه' }
 const SUGGEST_LISTBOX_ID = 'filter-search-listbox'
 
+function SearchIcon() {
+  return (
+    <svg
+      className="filters__search-icon"
+      viewBox="0 0 24 24"
+      width="20"
+      height="20"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" strokeWidth="2" />
+      <path d="m20 20-3.5-3.5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+    </svg>
+  )
+}
+
 /**
  * نوار جست‌وجو و فیلتر. مقدارها از URL می‌آیند (values) و تغییرها با onChange به صفحه برمی‌گردند.
  * تغییر هر فیلتر صفحه را به ۱ برمی‌گرداند (page: '').
@@ -39,6 +55,7 @@ export default function ResourceFilters({
   errors = {},
   onChange,
   onClear,
+  summary = null,
   showStatus = false,
   showLanguageCategory = true,
 }) {
@@ -191,16 +208,214 @@ export default function ResourceFilters({
 
   const hasCalendar = Boolean(values.calendar)
   const hasSearch = Boolean(values.search)
+  const selectedCategories = values.category ?? []
+  const searchLabel = showStatus
+    ? 'جست‌وجو بر اساس عنوان یا نام نویسنده'
+    : 'جست‌وجو در عنوان، نویسنده، ناشر، کلیدواژه و توضیحات'
+
+  const categoryFilter = (
+    <details className="multi-filter">
+      <summary className="field__input multi-filter__summary">
+        دسته‌بندی
+        {selectedCategories.length > 0 && (
+          <span className="multi-filter__count"> ({faNumber(selectedCategories.length)} انتخاب)</span>
+        )}
+      </summary>
+      <fieldset className="multi-filter__options">
+        <legend className="visually-hidden">دسته‌بندی (می‌توانید چند مورد انتخاب کنید)</legend>
+        {categories.map((category) => {
+          const id = String(category.id)
+          const checked = selectedCategories.includes(id)
+          return (
+            <label key={id} className="multi-filter__option">
+              <input
+                type="checkbox"
+                checked={checked}
+                onChange={() =>
+                  onChange({
+                    category: checked ? selectedCategories.filter((value) => value !== id) : [...selectedCategories, id],
+                    page: '',
+                  })
+                }
+              />
+              {category.name}
+            </label>
+          )
+        })}
+      </fieldset>
+    </details>
+  )
+
+  const languageFilter = (
+    <div className="field">
+      <label className="field__label" htmlFor="filter-language">
+        زبان
+      </label>
+      <select
+        id="filter-language"
+        className="field__input"
+        value={values.language}
+        onChange={(event) => onChange({ language: event.target.value, page: '' })}
+      >
+        <option value="">همه</option>
+        {Object.entries(LANGUAGE_LABELS).map(([code, name]) => (
+          <option key={code} value={code}>
+            {name}
+          </option>
+        ))}
+      </select>
+    </div>
+  )
+
+  const fileTypeFilter = (
+    <div className="field">
+      <label className="field__label" htmlFor="filter-file-type">
+        قالب فایل
+      </label>
+      <select
+        id="filter-file-type"
+        className="field__input"
+        value={values.file_type}
+        onChange={(event) => onChange({ file_type: event.target.value, page: '' })}
+      >
+        <option value="">همه</option>
+        {Object.entries(FILE_TYPE_LABELS).map(([code, name]) => (
+          <option key={code} value={code}>
+            {name}
+          </option>
+        ))}
+      </select>
+    </div>
+  )
+
+  const advancedFilter = !showStatus && (
+    <details className="advanced">
+      <summary className="link-button advanced__summary">جست‌وجوی پیشرفته</summary>
+      <div className="advanced__grid">
+        <label className="advanced__check">
+          <input
+            type="checkbox"
+            checked={values.in_text === 'true'}
+            disabled={!hasSearch}
+            onChange={(event) => onChange({ in_text: event.target.checked ? 'true' : '', page: '' })}
+          />
+          جست‌وجو در متن فایل‌ها
+        </label>
+        <p className="field__hint advanced__hint">
+          {hasSearch ? 'فقط منابعی که مجوز خواندن دارید در متن جست‌وجو می‌شوند.' : 'اول یک عبارت جست‌وجو بنویسید.'}
+        </p>
+
+        <label className="advanced__check">
+          <input
+            type="checkbox"
+            checked={values.accessible === 'true'}
+            onChange={(event) => onChange({ accessible: event.target.checked ? 'true' : '', page: '' })}
+          />
+          فقط منابعی که به آن‌ها دسترسی دارم
+        </label>
+
+        <div className="field">
+          <label className="field__label" htmlFor="filter-calendar">
+            تقویم سال انتشار
+          </label>
+          <select
+            id="filter-calendar"
+            className="field__input"
+            value={values.calendar}
+            onChange={(event) => onChange({ calendar: event.target.value, page: '' })}
+          >
+            <option value="">همه</option>
+            {Object.entries(CALENDAR_LABELS).map(([code, name]) => (
+              <option key={code} value={code}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="field">
+          <label className="field__label" htmlFor="filter-year-from">
+            از سال
+          </label>
+          <input
+            id="filter-year-from"
+            className="field__input"
+            type="number"
+            inputMode="numeric"
+            min="1"
+            max="2200"
+            disabled={!hasCalendar}
+            value={values.year_from}
+            onChange={(event) => onChange({ year_from: event.target.value, page: '' })}
+          />
+        </div>
+
+        <div className="field">
+          <label className="field__label" htmlFor="filter-year-to">
+            تا سال
+          </label>
+          <input
+            id="filter-year-to"
+            className="field__input"
+            type="number"
+            inputMode="numeric"
+            min="1"
+            max="2200"
+            disabled={!hasCalendar}
+            value={values.year_to}
+            onChange={(event) => onChange({ year_to: event.target.value, page: '' })}
+          />
+        </div>
+
+        <div className="field">
+          <label className="field__label" htmlFor="filter-ordering">
+            ترتیب
+          </label>
+          <select
+            id="filter-ordering"
+            className="field__input"
+            value={values.ordering}
+            onChange={(event) => onChange({ ordering: event.target.value, page: '' })}
+          >
+            <option value="">پیش‌فرض</option>
+            {ORDERING_VALUES.map((value) => (
+              <option
+                key={value}
+                value={value}
+                disabled={
+                  (value === 'relevance' && !hasSearch) ||
+                  ((value === 'publication_year' || value === '-publication_year') && !hasCalendar)
+                }
+              >
+                {ORDERING_LABELS[value]}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {(errors.calendar || errors.year || errors.yearRange || errors.ordering) && (
+          <p className="field__error advanced__error" role="alert">
+            {errors.calendar || errors.year || errors.yearRange || errors.ordering}
+          </p>
+        )}
+      </div>
+    </details>
+  )
+
+  const clearButton = hasFilters ? (
+    <button type="button" className="link-button toolbar__clear" onClick={handleClear}>
+      پاک‌کردن فیلترها
+    </button>
+  ) : null
 
   return (
-    <div className={showStatus ? 'toolbar toolbar--admin' : 'toolbar'}>
-      <form className="toolbar__search field" role="search" onSubmit={handleSubmit}>
-        <label className="field__label" htmlFor="filter-search">
-          {showStatus
-            ? 'جست‌وجو بر اساس عنوان یا نام نویسنده'
-            : 'جست‌وجو در عنوان، نویسنده، ناشر، کلیدواژه و توضیحات'}
+    <div className={showStatus ? 'toolbar toolbar--admin' : 'filters'}>
+      <form className="toolbar__search field filters__search" role="search" onSubmit={handleSubmit}>
+        <label className={showStatus ? 'field__label' : 'field__label visually-hidden'} htmlFor="filter-search">
+          {searchLabel}
         </label>
-        <div className="search-suggest">
+        <div className="search-suggest filters__search-box">
+          {!showStatus && <SearchIcon />}
           <input
             id="filter-search"
             ref={searchRef}
@@ -208,6 +423,8 @@ export default function ResourceFilters({
             role="combobox"
             className={errors.search ? 'field__input field__input--invalid' : 'field__input'}
             value={searchText}
+            placeholder={searchLabel}
+            aria-label={searchLabel}
             onChange={handleSearchChange}
             onKeyDown={handleSearchKeyDown}
             autoComplete="off"
@@ -279,37 +496,6 @@ export default function ResourceFilters({
         )}
       </form>
 
-      {showLanguageCategory && (
-        <details className="multi-filter">
-          <summary className="field__input multi-filter__summary">
-            دسته‌بندی
-            {values.category.length > 0 && <span className="multi-filter__count"> ({faNumber(values.category.length)} انتخاب)</span>}
-          </summary>
-          <fieldset className="multi-filter__options">
-            <legend className="visually-hidden">دسته‌بندی (می‌توانید چند مورد انتخاب کنید)</legend>
-            {categories.map((category) => {
-              const id = String(category.id)
-              const checked = values.category.includes(id)
-              return (
-                <label key={id} className="multi-filter__option">
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    onChange={() =>
-                      onChange({
-                        category: checked ? values.category.filter((value) => value !== id) : [...values.category, id],
-                        page: '',
-                      })
-                    }
-                  />
-                  {category.name}
-                </label>
-              )
-            })}
-          </fieldset>
-        </details>
-      )}
-
       {showStatus && (
         <>
           <div className="field">
@@ -368,168 +554,35 @@ export default function ResourceFilters({
               ))}
             </select>
           </div>
+
+          {fileTypeFilter}
         </>
       )}
 
-      {showLanguageCategory && (
-        <div className="field">
-          <label className="field__label" htmlFor="filter-language">
-            زبان
-          </label>
-          <select
-            id="filter-language"
-            className="field__input"
-            value={values.language}
-            onChange={(event) => onChange({ language: event.target.value, page: '' })}
-          >
-            <option value="">همه</option>
-            {Object.entries(LANGUAGE_LABELS).map(([code, name]) => (
-              <option key={code} value={code}>
-                {name}
-              </option>
-            ))}
-          </select>
+      {showLanguageCategory && !showStatus && (
+        <div className="filters__row">
+          {categoryFilter}
+          {languageFilter}
+          {fileTypeFilter}
         </div>
       )}
 
-      <div className="field">
-        <label className="field__label" htmlFor="filter-file-type">
-          قالب فایل
-        </label>
-        <select
-          id="filter-file-type"
-          className="field__input"
-          value={values.file_type}
-          onChange={(event) => onChange({ file_type: event.target.value, page: '' })}
-        >
-          <option value="">همه</option>
-          {Object.entries(FILE_TYPE_LABELS).map(([code, name]) => (
-            <option key={code} value={code}>
-              {name}
-            </option>
-          ))}
-        </select>
-      </div>
+      {showLanguageCategory && showStatus && (
+        <>
+          {categoryFilter}
+          {languageFilter}
+        </>
+      )}
 
       {!showStatus && (
-      <details className="advanced">
-        <summary className="link-button advanced__summary">جست‌وجوی پیشرفته</summary>
-        <div className="advanced__grid">
-          <label className="advanced__check">
-            <input
-              type="checkbox"
-              checked={values.in_text === 'true'}
-              disabled={!hasSearch}
-              onChange={(event) => onChange({ in_text: event.target.checked ? 'true' : '', page: '' })}
-            />
-            جست‌وجو در متن فایل‌ها
-          </label>
-          <p className="field__hint advanced__hint">
-            {hasSearch ? 'فقط منابعی که مجوز خواندن دارید در متن جست‌وجو می‌شوند.' : 'اول یک عبارت جست‌وجو بنویسید.'}
-          </p>
-
-          <label className="advanced__check">
-            <input
-              type="checkbox"
-              checked={values.accessible === 'true'}
-              onChange={(event) => onChange({ accessible: event.target.checked ? 'true' : '', page: '' })}
-            />
-            فقط منابعی که به آن‌ها دسترسی دارم
-          </label>
-
-          <div className="field">
-            <label className="field__label" htmlFor="filter-calendar">
-              تقویم سال انتشار
-            </label>
-            <select
-              id="filter-calendar"
-              className="field__input"
-              value={values.calendar}
-              onChange={(event) => onChange({ calendar: event.target.value, page: '' })}
-            >
-              <option value="">همه</option>
-              {Object.entries(CALENDAR_LABELS).map(([code, name]) => (
-                <option key={code} value={code}>
-                  {name}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="field">
-            <label className="field__label" htmlFor="filter-year-from">
-              از سال
-            </label>
-            <input
-              id="filter-year-from"
-              className="field__input"
-              type="number"
-              inputMode="numeric"
-              min="1"
-              max="2200"
-              disabled={!hasCalendar}
-              value={values.year_from}
-              onChange={(event) => onChange({ year_from: event.target.value, page: '' })}
-            />
-          </div>
-
-          <div className="field">
-            <label className="field__label" htmlFor="filter-year-to">
-              تا سال
-            </label>
-            <input
-              id="filter-year-to"
-              className="field__input"
-              type="number"
-              inputMode="numeric"
-              min="1"
-              max="2200"
-              disabled={!hasCalendar}
-              value={values.year_to}
-              onChange={(event) => onChange({ year_to: event.target.value, page: '' })}
-            />
-          </div>
-
-          <div className="field">
-            <label className="field__label" htmlFor="filter-ordering">
-              ترتیب
-            </label>
-            <select
-              id="filter-ordering"
-              className="field__input"
-              value={values.ordering}
-              onChange={(event) => onChange({ ordering: event.target.value, page: '' })}
-            >
-              <option value="">پیش‌فرض</option>
-              {ORDERING_VALUES.map((value) => (
-                <option
-                  key={value}
-                  value={value}
-                  disabled={
-                    (value === 'relevance' && !hasSearch) ||
-                    ((value === 'publication_year' || value === '-publication_year') && !hasCalendar)
-                  }
-                >
-                  {ORDERING_LABELS[value]}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {(errors.calendar || errors.year || errors.yearRange || errors.ordering) && (
-            <p className="field__error advanced__error" role="alert">
-              {errors.calendar || errors.year || errors.yearRange || errors.ordering}
-            </p>
-          )}
+        <div className="filters__bar">
+          {summary}
+          {advancedFilter}
+          {clearButton}
         </div>
-      </details>
       )}
 
-      {hasFilters && (
-        <button type="button" className="link-button toolbar__clear" onClick={handleClear}>
-          پاک‌کردن فیلترها
-        </button>
-      )}
+      {showStatus && clearButton}
     </div>
   )
 }

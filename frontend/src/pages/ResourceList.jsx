@@ -122,10 +122,6 @@ export default function ResourceList() {
   } else {
     content = (
       <>
-        <p className="results-count" aria-live="polite">
-          {faNumber(data.count, { grouping: true })} منبع
-          {data.total_pages > 1 && ` · صفحه ${faNumber(data.page)} از ${faNumber(data.total_pages)}`}
-        </p>
         <ul className="resource-grid">
           {data.results.map((resource) => (
             <ResourceCard key={resource.id} resource={resource} />
@@ -135,6 +131,14 @@ export default function ResourceList() {
       </>
     )
   }
+
+  const summary =
+    status !== 'error' && data && data.count > 0 ? (
+      <p className="filters__summary" aria-live="polite">
+        {faNumber(data.count, { grouping: true })} منبع
+        {data.total_pages > 1 && ` · صفحه ${faNumber(data.page)} از ${faNumber(data.total_pages)}`}
+      </p>
+    ) : null
 
   return (
     <section aria-busy={status === 'loading'}>
@@ -146,6 +150,7 @@ export default function ResourceList() {
         hasFilters={hasFilters}
         onChange={update}
         onClear={clearFilters}
+        summary={summary}
       />
       <div className={status === 'loading' && data ? 'results results--loading' : 'results'}>{content}</div>
     </section>
