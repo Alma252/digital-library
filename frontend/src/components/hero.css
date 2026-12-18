@@ -3,7 +3,7 @@
   position: relative;
   display: flex;
   align-items: center;
-  min-height: 340px;
+  min-height: 300px;
   overflow: hidden;
   color: #fff;
   background-color: #2a2860;
@@ -45,6 +45,22 @@
   font-weight: 800;
   line-height: 1.25;
   text-shadow: 0 2px 24px rgb(0 0 0 / 35%);
+  animation: hero-fade-up 650ms var(--ease, ease) both;
+}
+
+.hero__subtitle {
+  animation: hero-fade-up 650ms var(--ease, ease) 120ms both;
+}
+
+.hero__stats {
+  animation: hero-fade-up 650ms var(--ease, ease) 240ms both;
+}
+
+@keyframes hero-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
 }
 
 .hero__title span {
@@ -86,6 +102,14 @@
 .hero__stats span {
   font-size: var(--text-xs);
   opacity: 0.85;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero__title,
+  .hero__subtitle,
+  .hero__stats {
+    animation: none;
+  }
 }
 
 @media (max-width: 560px) {
