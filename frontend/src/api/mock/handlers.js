@@ -11,7 +11,7 @@ const delay = (ms = 400) =>
   new Promise((resolve) => setTimeout(resolve, import.meta.env.MODE === 'test' ? 0 : ms))
 
 // خطایی با همان شکل خطای axios می‌سازد تا parseApiError بدون تفاوت کار کند.
-function apiError(status, body) {
+export function apiError(status, body) {
   const error = new Error(body.message || 'خطا')
   error.response = { status, data: body }
   return error
@@ -33,7 +33,7 @@ const required = 'این فیلد الزامی است.'
 const validationError = (errors) =>
   apiError(400, { code: 'validation_error', message: 'ورودی نامعتبر است.', errors })
 
-function currentUser() {
+export function currentUser() {
   const token = getAccessToken() || ''
   const match = token.match(/^mock-access-(\d+)/)
   return match ? users.find((u) => u.id === Number(match[1])) || null : null

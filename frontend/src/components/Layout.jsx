@@ -62,6 +62,13 @@ export default function Layout() {
             <span className="brand__name">کتابخانه دیجیتال</span>
           </Link>
           <nav aria-label="منوی اصلی">
+            <NavLink to="/articles" current={pathname.startsWith('/articles')}>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                strokeWidth="1.7" strokeLinecap="round" aria-hidden="true" style={{ verticalAlign: 'middle' }}>
+                <rect x="3" y="3" width="18" height="18" rx="3" />
+                <path d="M7 8h4m-4 4h4m-4 4h10M15 8h2v4h-2z" />
+              </svg>{' '}نوشته
+            </NavLink>
             {user ? (
               <>
                 <span className="header__user">
