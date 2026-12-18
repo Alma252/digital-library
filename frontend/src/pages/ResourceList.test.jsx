@@ -102,7 +102,7 @@ describe('صفحه فهرست منابع (VIEW-01، VIEW-04، SRCH)', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 
     const state = screen.getByText('نتیجه‌ای پیدا نشد').closest('section')
-    await userEvent.click(within(state).getByRole('button', { name: 'پاک‌کردن فیلترها' }))
+    await userEvent.click(within(state).getByRole('button', { name: 'پاک کردن همه‌ی فیلترها' }))
 
     await screen.findByText(/صفحه ۱ از ۲/)
     expect(where()).toBe('/')

@@ -1,16 +1,70 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { listCategories } from '../api/resources.js'
+import ActiveFilters from '../components/ActiveFilters.jsx'
+import BackToTop from '../components/BackToTop.jsx'
 import Pagination from '../components/Pagination.jsx'
 import ResourceCard from '../components/ResourceCard.jsx'
 import ResourceFilters from '../components/ResourceFilters.jsx'
 import ResourceListSkeleton from '../components/ResourceListSkeleton.jsx'
+import Shelf from '../components/Shelf.jsx'
 import StateMessage from '../components/StateMessage.jsx'
 import { useAuth } from '../context/useAuth.js'
 import useResourceList from '../hooks/useResourceList.js'
+import useShelves from '../hooks/useShelf.js'
 import { faNumber } from '../utils/format.js'
 import { FILTER_KEYS, buildResourceParams } from '../utils/searchParams.js'
 import '../components/resource-list.css'
+
+const VIEW_STORAGE_KEY = 'resources_view'
+
+function readStoredView() {
+  try {
+    return localStorage.getItem(VIEW_STORAGE_KEY) === 'list' ? 'list' : 'grid'
+  } catch {
+    return 'grid'
+  }
+}
+
+function CategoryIcon() {
+  return (
+    <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" focusable="false">
+      <path
+        d="M3 6.5 10 3l7 3.5v7L10 17l-7-3.5v-7Z"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+      />
+      <path d="M3 6.5 10 10l7-3.5M10 10v7" fill="none" stroke="currentColor" strokeWidth="1.5" />
+    </svg>
+  )
+}
+
+function GridIcon() {
+  return (
+    <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" focusable="false">
+      <rect x="3" y="3" width="5.5" height="5.5" rx="1" fill="none" stroke="currentColor" strokeWidth="1.5" />
+      <rect x="11.5" y="3" width="5.5" height="5.5" rx="1" fill="none" stroke="currentColor" strokeWidth="1.5" />
+      <rect x="3" y="11.5" width="5.5" height="5.5" rx="1" fill="none" stroke="currentColor" strokeWidth="1.5" />
+      <rect x="11.5" y="11.5" width="5.5" height="5.5" rx="1" fill="none" stroke="currentColor" strokeWidth="1.5" />
+    </svg>
+  )
+}
+
+function ListIcon() {
+  return (
+    <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" focusable="false">
+      <path
+        d="M4 5h12M4 10h12M4 15h12"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.7"
+        strokeLinecap="round"
+      />
+    </svg>
+  )
+}
 
 /** پیام مناسب هر نوع خطا. چهار حالت (بارگذاری، خطای سرور، بدون نتیجه، بدون مجوز) از هم جدا هستند. */
 function ErrorState({ error, onRetry, isAuthenticated }) {
@@ -46,6 +100,8 @@ export default function ResourceList() {
   const { isAuthenticated } = useAuth()
   const [searchParams, setSearchParams] = useSearchParams()
   const [categories, setCategories] = useState([])
+  const [view, setView] = useState(readStoredView)
+  const listTopRef = useRef(null)
 
   // همه‌چیز در URL نگه داشته می‌شود: دکمه برگشت، رفرش و اشتراک لینک درست کار می‌کنند.
   const page = Math.max(1, Number(searchParams.get('page')) || 1)
@@ -59,8 +115,10 @@ export default function ResourceList() {
   const { params, errors } = buildResourceParams(searchParams)
 
   const { status, data, error, reload } = useResourceList(params)
+  // قفسه‌ها بعد از رسیدن اولین نتیجه‌ی فهرست شروع می‌شوند تا در حالت خطا درخواست اضافه نرود.
+  const shelves = useShelves(categories, !hasFilters && Boolean(data))
 
-  // دسته‌بندی‌ها فقط برای فیلتر هستند. اگر بارگذاری نشدند، بقیه صفحه کار می‌کند.
+  // دسته‌بندی‌ها فقط برای فیلتر و چیپ‌ها هستند. اگر بارگذاری نشدند، بقیه صفحه کار می‌کند.
   useEffect(() => {
     listCategories()
       .then(setCategories)
@@ -89,15 +147,37 @@ export default function ResourceList() {
     })
   }, [update])
 
+  function chooseView(nextView) {
+    setView(nextView)
+    try {
+      localStorage.setItem(VIEW_STORAGE_KEY, nextView)
+    } catch {
+      // حالت خصوصی مرورگر: انتخاب فقط در همین صفحه می‌ماند
+    }
+  }
+
   // شماره صفحه نامعتبر (مثلاً ?page=99): بی‌صدا به صفحه ۱ برمی‌گردیم (SRCH-13)
   useEffect(() => {
     if (status === 'error' && error.status === 404 && page > 1) update({ page: '' }, { replace: true })
   }, [status, error, page, update])
 
+  function scrollToListTop() {
+    const reduceMotion = Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
+    const behavior = reduceMotion ? 'auto' : 'smooth'
+    const target = listTopRef.current
+    if (target && typeof target.scrollIntoView === 'function') {
+      target.scrollIntoView({ behavior, block: 'start' })
+    } else {
+      window.scrollTo({ top: 0, behavior })
+    }
+  }
+
   function goToPage(next) {
     update({ page: next > 1 ? String(next) : '' })
-    window.scrollTo({ top: 0 })
+    scrollToListTop()
   }
+
+  const topCategories = categories.filter((category) => category.parent == null).slice(0, 8)
 
   let content
   if (status === 'error') {
@@ -110,11 +190,11 @@ export default function ResourceList() {
         title="نتیجه‌ای پیدا نشد"
         action={
           <button type="button" className="btn btn--secondary btn--sm" onClick={clearFilters}>
-            پاک‌کردن فیلترها
+            پاک کردن همه‌ی فیلترها
           </button>
         }
       >
-        عبارت جست‌وجو یا فیلترها را تغییر دهید. مثلاً املای دیگری از کلمه را امتحان کنید.
+        فیلترها را کم کنید یا عبارت دیگری را امتحان کنید.
       </StateMessage>
     ) : (
       <StateMessage title="هنوز منبعی ثبت نشده است">وقتی کتابدار منبع تازه‌ای منتشر کند، اینجا نمایش داده می‌شود.</StateMessage>
@@ -122,9 +202,9 @@ export default function ResourceList() {
   } else {
     content = (
       <>
-        <ul className="resource-grid">
+        <ul className={view === 'list' ? 'resource-grid resource-grid--list' : 'resource-grid'}>
           {data.results.map((resource) => (
-            <ResourceCard key={resource.id} resource={resource} />
+            <ResourceCard key={resource.id} resource={resource} view={view} />
           ))}
         </ul>
         <Pagination page={data.page} totalPages={data.total_pages} onChange={goToPage} />
@@ -141,7 +221,7 @@ export default function ResourceList() {
     ) : null
 
   return (
-    <section aria-busy={status === 'loading'}>
+    <section className="home-list" aria-busy={status === 'loading'}>
       <h1>فهرست منابع</h1>
       <ResourceFilters
         values={filters}
@@ -150,9 +230,86 @@ export default function ResourceList() {
         hasFilters={hasFilters}
         onChange={update}
         onClear={clearFilters}
-        summary={summary}
+        summary={hasFilters ? null : summary}
       />
-      <div className={status === 'loading' && data ? 'results results--loading' : 'results'}>{content}</div>
+
+      {!hasFilters && (
+        <>
+          {topCategories.length > 0 && (
+            <section className="popular-categories" aria-labelledby="popular-categories-title">
+              <h2 id="popular-categories-title" className="section-title">
+                دسته‌بندی‌های محبوب
+              </h2>
+              <ul className="popular-categories__row">
+                {topCategories.map((category) => (
+                  <li key={category.id}>
+                    <button
+                      type="button"
+                      className="category-chip"
+                      onClick={() => update({ category: [String(category.id)], page: '' })}
+                    >
+                      <CategoryIcon />
+                      {category.name}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          {shelves.length > 0 && (
+            <div className="shelves">
+              {shelves.map((shelf) => (
+                <Shelf
+                  key={shelf.key}
+                  title={shelf.title}
+                  viewAllTo={shelf.viewAllTo}
+                  status={shelf.status}
+                  items={shelf.items}
+                />
+              ))}
+            </div>
+          )}
+        </>
+      )}
+
+      {hasFilters && (
+        <div className="filtered-summary">
+          <ActiveFilters filters={filters} categories={categories} onChange={update} onClear={clearFilters} />
+          {summary}
+        </div>
+      )}
+
+      <section className="all-resources" id="all-resources" ref={listTopRef} aria-labelledby="all-resources-title">
+        <header className="all-resources__header">
+          <h2 id="all-resources-title" className="section-title">
+            همه‌ی منابع
+          </h2>
+          <div className="view-toggle" role="group" aria-label="نمای فهرست منابع">
+            <button
+              type="button"
+              className="view-toggle__button"
+              aria-label="نمای شبکه"
+              aria-pressed={view === 'grid'}
+              onClick={() => chooseView('grid')}
+            >
+              <GridIcon />
+            </button>
+            <button
+              type="button"
+              className="view-toggle__button"
+              aria-label="نمای لیست"
+              aria-pressed={view === 'list'}
+              onClick={() => chooseView('list')}
+            >
+              <ListIcon />
+            </button>
+          </div>
+        </header>
+        <div className={status === 'loading' && data ? 'results results--loading' : 'results'}>{content}</div>
+      </section>
+
+      <BackToTop />
     </section>
   )
 }
