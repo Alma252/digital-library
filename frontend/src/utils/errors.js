@@ -60,6 +60,37 @@ export function parseApiError(error) {
 }
 
 /**
+ * خطای درخواست blob: بدنه‌ی خطا هم blob می‌آید. اول text() و بعد JSON.parse
+ * (قرارداد ۲.۱ بخش ۲)، سپس همان parseApiError.
+ */
+export async function parseFileError(error) {
+  const data = error?.response?.data
+  if (data && typeof data.text === 'function') {
+    let parsed = {}
+    try {
+      const text = await data.text()
+      if (text) parsed = JSON.parse(text)
+    } catch {
+      parsed = {}
+    }
+    return parseApiError({ response: { ...error.response, data: parsed } })
+  }
+  return parseApiError(error)
+}
+
+// پیام خطای خواندن یا دانلود: 404 همیشه «منبع پیدا نشد» است تا وجود منبع فاش نشود.
+export function fileErrorMessage(parsed) {
+  if (parsed.status === 404) return 'منبع پیدا نشد'
+  if (parsed.code === 'throttled' && parsed.retryAfter) {
+    return `تعداد درخواست‌ها زیاد است. ${parsed.retryAfter.toLocaleString('fa-IR')} ثانیه دیگر دوباره تلاش کنید.`
+  }
+  if (parsed.status === 400) {
+    return parsed.formErrors[0] || Object.values(parsed.fieldErrors)[0] || parsed.message
+  }
+  return parsed.message
+}
+
+/**
  * پیام بالای فرم (خطای کلی). خطای فیلدها کنار خود فیلد نمایش داده می‌شود، نه اینجا.
  * اگر چیزی برای نمایش بالای فرم نباشد، رشته خالی برمی‌گرداند.
  */

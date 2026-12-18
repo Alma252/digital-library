@@ -2,17 +2,16 @@ import { Fragment, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import ResourceActions from '../components/ResourceActions.jsx'
 import { archiveResource, deleteResource, publishResource } from '../api/resources.js'
+import { downloadResourceFile, saveBlob } from '../api/files.js'
 import StateMessage from '../components/StateMessage.jsx'
 import { useAuth } from '../context/useAuth.js'
 import useResource from '../hooks/useResource.js'
 import { faNumber, formatDate, formatFileSize } from '../utils/format.js'
-import { parseApiError } from '../utils/errors.js'
+import { fileErrorMessage, parseApiError, parseFileError } from '../utils/errors.js'
 import { ACCESS_LABELS, CALENDAR_LABELS, FILE_TYPE_LABELS, LANGUAGE_LABELS, STATUS_LABELS, label } from '../utils/labels.js'
 import '../components/forms.css'
 import '../components/resource-detail.css'
 import '../components/resource-list.css'
-
-const ACTION_NOTICE = 'این عملیات بعد از آماده‌شدن API فایل فعال می‌شود.'
 
 function Skeleton() {
   return (
@@ -66,6 +65,9 @@ export default function ResourceDetail() {
   const { isAuthenticated, user } = useAuth()
   const { status, data: resource, error, reload } = useResource(id)
   const [notice, setNotice] = useState('')
+  const [actionError, setActionError] = useState('')
+  const [actionLoading, setActionLoading] = useState(null)
+  const [selectedFileId, setSelectedFileId] = useState(null)
   const [pendingAction, setPendingAction] = useState(null)
   const [lifecycleLoading, setLifecycleLoading] = useState(false)
   const [lifecycleError, setLifecycleError] = useState('')
@@ -158,6 +160,33 @@ export default function ResourceDetail() {
       delete: { question: 'آیا از حذف این منبع مطمئن هستید؟ این عملیات منبع را از فهرست خارج می‌کند.', confirm: 'تأیید حذف' },
     }
 
+    const sortedFiles = [...files].sort((a, b) => a.id - b.id)
+    const selectedFile = sortedFiles.find((file) => String(file.id) === String(selectedFileId)) ?? sortedFiles[0]
+    const effectiveFileId = selectedFile?.id ?? null
+
+    async function runAction(key) {
+      if (key === 'preview' || actionLoading) return
+      setNotice('')
+      setActionError('')
+      if (key === 'read') {
+        const query = effectiveFileId != null ? `?file=${encodeURIComponent(effectiveFileId)}` : ''
+        navigate(`/resources/${id}/read${query}`)
+        return
+      }
+      if (key === 'download') {
+        setActionLoading('download')
+        try {
+          const blob = await downloadResourceFile(id, effectiveFileId ?? undefined)
+          saveBlob(blob, selectedFile?.original_name || `${title}.pdf`)
+          setNotice('دانلود آغاز شد.')
+        } catch (error) {
+          setActionError(fileErrorMessage(await parseFileError(error)))
+        } finally {
+          setActionLoading(null)
+        }
+      }
+    }
+
     content = (
       <>
         <header className="detail__header">
@@ -185,11 +214,20 @@ export default function ResourceDetail() {
           permissions={permissions}
           accessStatus={access}
           isAuthenticated={isAuthenticated}
-          onAction={() => setNotice(ACTION_NOTICE)}
+          files={sortedFiles}
+          selectedFileId={effectiveFileId}
+          onSelectFile={setSelectedFileId}
+          onAction={runAction}
+          busyAction={actionLoading}
         />
         {notice && (
           <p className="detail__notice" role="status">
             {notice}
+          </p>
+        )}
+        {actionError && (
+          <p className="form-alert detail__action-error" role="alert">
+            {actionError}
           </p>
         )}
 
