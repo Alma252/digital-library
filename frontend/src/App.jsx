@@ -8,6 +8,7 @@ import Register from "./pages/Register";
 import ResourceDetail from "./pages/ResourceDetail";
 import ResourceList from "./pages/ResourceList";
 import ResourceForm from "./pages/ResourceForm";
+import ResourceRead from "./pages/ResourceRead";
 import ChangePassword from "./pages/ChangePassword.jsx";
 import Activity from "./pages/Activity.jsx";
 import Dashboard from "./pages/Dashboard.jsx";
@@ -16,6 +17,7 @@ import Grants from "./pages/Grants.jsx";
 import Users from "./pages/Users.jsx";
 import Categories from "./pages/Categories.jsx";
 import Tags from "./pages/Tags.jsx";
+import Reports from "./pages/Reports.jsx";
 
 export default function App() {
   return (
@@ -25,6 +27,7 @@ export default function App() {
         {/* F1: منو فقط تجربه کاربری است. محافظت این مسیر به تسک بعدی موکول شد. */}
         <Route path="resources/new" element={<ResourceForm />} />
         <Route path="resources/:id/edit" element={<ResourceForm />} />
+        <Route path="resources/:id/read" element={<ResourceRead />} />
         <Route path="resources/:id" element={<ResourceDetail />} />
         <Route path="login" element={<Login />} />
         <Route path="register" element={<Register />} />
@@ -40,6 +43,7 @@ export default function App() {
               <Route path="activity" element={<Activity />} />
               <Route path="categories" element={<Categories />} />
               <Route path="tags" element={<Tags />} />
+              <Route path="reports" element={<Reports />} />
             </Route>
           </Route>
         </Route>

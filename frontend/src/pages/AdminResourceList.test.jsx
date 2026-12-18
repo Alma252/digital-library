@@ -180,4 +180,14 @@ describe('پنل مدیریت منابع (F4)', () => {
     expect(await screen.findByRole('heading', { name: 'دسترسی ندارید' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'مدیریت منابع' })).not.toBeInTheDocument()
   })
+
+  it('کتابدار محدود فقط منابع محدوده‌ی خودش را در پنل می‌بیند', async () => {
+    await loginAs('librarian_scoped', 'lib12345')
+    renderPanel()
+
+    expect(await screen.findByRole('heading', { name: 'مدیریت منابع' })).toBeInTheDocument()
+    expect(await screen.findByText(/۴ منبع/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'شعر و جامعه در قرن بیستم' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'مبانی مهندسی نرم‌افزار' })).not.toBeInTheDocument()
+  })
 })

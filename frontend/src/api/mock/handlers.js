@@ -1,7 +1,8 @@
 import { normalizeFa } from '../../utils/normalizeFa.js'
 import { getAccessToken } from '../tokens.js'
 import { COMMON_PASSWORDS } from './common-passwords.js'
-import { activityLog, authors, categories, grants, groups, plans, resources, subscriptions, tags, users } from './data.js'
+import { activityLog, authors, categories, grants, groups, librarianScopes, plans, resources, subscriptions, tags, usageEvents, users } from './data.js'
+import { buildEpubBlob, buildPdfBlob } from './sampleFiles.js'
 
 // ───────── ابزارها ─────────
 
@@ -16,6 +17,17 @@ function apiError(status, body) {
   return error
 }
 
+// خطای درخواست blob: مثل axios با responseType: "blob" بدنه‌ی خطا هم Blob است.
+function blobError(status, body) {
+  const error = new Error(body.message || 'خطا')
+  error.response = {
+    status,
+    data: new Blob([JSON.stringify(body)], { type: 'application/json' }),
+    headers: { 'content-type': 'application/json' },
+  }
+  return error
+}
+
 const required = 'این فیلد الزامی است.'
 
 const validationError = (errors) =>
@@ -27,7 +39,57 @@ function currentUser() {
   return match ? users.find((u) => u.id === Number(match[1])) || null : null
 }
 
-const isStaff = (user) => user?.role === 'admin' || user?.role === 'librarian'
+const isAdmin = (user) => user?.role === 'admin'
+const isLibrarian = (user) => user?.role === 'librarian'
+const isStaff = (user) => isAdmin(user) || isLibrarian(user)
+
+// محدوده‌ی کتابدار (بخش ۵ قرارداد ۲.۱): null یعنی بدون محدودیت؛ Set شامل خود دسته‌ها و نوادگان.
+function scopeRecord(user) {
+  return librarianScopes.find((item) => item.user_id === user?.id) || null
+}
+
+function scopeCategoryIds(user) {
+  if (!isLibrarian(user)) return null
+  const record = scopeRecord(user)
+  if (!record) return null
+  const ids = new Set(record.category_ids)
+  const queue = [...ids]
+  while (queue.length > 0) {
+    const parent = queue.shift()
+    for (const category of categories) {
+      if (category.parent === parent && !ids.has(category.id)) {
+        ids.add(category.id)
+        queue.push(category.id)
+      }
+    }
+  }
+  return ids
+}
+
+const isRestrictedLibrarian = (user) => isLibrarian(user) && scopeCategoryIds(user) !== null
+
+// مدیر و کتابدار بدون محدودیت همه‌چیز را مدیریت می‌کنند.
+function isFullStaff(user) {
+  if (isAdmin(user)) return true
+  return isLibrarian(user) && scopeCategoryIds(user) === null
+}
+
+function canManageResource(user, resource) {
+  if (!user || !resource || resource.is_deleted) return false
+  if (isFullStaff(user)) return true
+  if (!isRestrictedLibrarian(user)) return false
+  if (resource.created_by?.id === user.id) return true
+  const scopeIds = scopeCategoryIds(user)
+  return (resource.categories || []).some((category) => scopeIds.has(category.id))
+}
+
+function requireManageable(user, resource) {
+  if (canManageResource(user, resource)) return
+  if (!canSee(resource, user)) {
+    throw apiError(404, { code: 'not_found', message: 'منبع پیدا نشد.' })
+  }
+  throw apiError(403, { code: 'forbidden', message: 'این منبع در محدوده‌ی مدیریت شما نیست.' })
+}
 
 // مثل AccessContext بک‌اند: فقط مجوزهای فعال (لغونشده، منقضی یا زمان‌بندی‌نشده) شمرده می‌شوند.
 const isActiveGrant = (grant, now) => {
@@ -38,7 +100,7 @@ const isActiveGrant = (grant, now) => {
 }
 
 function activeGrants(user) {
-  if (!user || isStaff(user)) return []
+  if (!user || isFullStaff(user)) return []
   const now = new Date()
   const groupIds = user.group_ids || []
   return grants.filter(
@@ -72,7 +134,7 @@ function planOf(subscription) {
 
 // اشتراک فعال فقط وقتی پوشش می‌دهد که طرحش همان منبع یا یکی از دسته‌های منبع را داشته باشد.
 function hasSubscription(resource, user) {
-  if (!user || isStaff(user)) return false
+  if (!user || isFullStaff(user)) return false
   const now = new Date()
   const planIds = new Set(
     subscriptions
@@ -100,7 +162,7 @@ function hasSubscription(resource, user) {
 // می‌کند، ولی فقط عملیات همان grant را باز می‌کند.
 function canSee(resource, user) {
   if (resource.is_deleted) return false
-  if (isStaff(user)) return true
+  if (isFullStaff(user) || canManageResource(user, resource)) return true
   if (resource.status !== 'published') return false
   const policy = resource.access_policy
   if (policy === 'public') return true
@@ -113,7 +175,7 @@ function canSee(resource, user) {
 
 function allows(resource, user, operation) {
   if (operation === 'preview' || !canSee(resource, user)) return false
-  if (isStaff(user)) return true
+  if (canManageResource(user, resource) || isFullStaff(user)) return true
   if (hasGrant(user, resource, operation)) return true
   const policy = resource.access_policy
   if (policy === 'public') return true
@@ -171,6 +233,7 @@ function toDetail(resource, user) {
   const { file_type: _fileType, created_by: _creator, tag_ids: _tagIds, files, ...rest } = resource
   return {
     ...rest,
+    can_manage: canManageResource(user, resource),
     tags: tagsFor(resource),
     access_status: statusFromPermissions(permissions),
     permissions,
@@ -360,6 +423,7 @@ export async function publishResource(id) {
   const user = currentUser()
   requireStaff(user)
   const resource = findActiveResource(id)
+  requireManageable(user, resource)
 
   if (resource.status === 'published') return toDetail(resource, user)
 
@@ -393,6 +457,7 @@ export async function archiveResource(id) {
   const user = currentUser()
   requireStaff(user)
   const resource = findActiveResource(id)
+  requireManageable(user, resource)
 
   if (resource.status !== 'published') {
     const message = 'فقط منبع منتشرشده را می‌شود بایگانی کرد.'
@@ -573,8 +638,9 @@ function normalizeResourceText(value) {
     .replace(/[\p{Mn}ـ\u200c\u200d]/gu, ''))
 }
 
-function similarResources(params, exclude) {
-  const candidates = resources.filter((resource) => !resource.is_deleted && resource.id !== exclude)
+function similarResources(params, exclude, user) {
+  const candidates = resources
+    .filter((resource) => !resource.is_deleted && resource.id !== exclude && canSee(resource, user))
     .sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at) || byId(a, b))
   return Object.fromEntries(similarityFields.map(([field, ignored]) => {
     const key = normalizeResourceText(params[field]).replace(ignored, '')
@@ -584,7 +650,7 @@ function similarResources(params, exclude) {
 }
 
 function resourceWriteResponse(resource, user) {
-  const matches = similarResources(resource, resource.id)
+  const matches = similarResources(resource, resource.id, user)
   const warnings = similarityFields.flatMap(([field, , , message]) => {
     const resource_ids = matches[`${field}_matches`].map(({ id }) => id)
     return resource_ids.length ? [{ code: `similar_${field}`, message, resource_ids }] : []
@@ -607,11 +673,19 @@ export async function listSimilarResources({ title = '', isbn = '', exclude } = 
   if (!params.title && !params.isbn) {
     throw validationError({ non_field_errors: ['عنوان یا شابک را وارد کنید.'] })
   }
-  return similarResources(params, exclude?.toLowerCase())
+  return similarResources(params, exclude?.toLowerCase(), currentUser())
 }
 
 function touchResource(resource) {
   resource.updated_at = new Date(Math.max(Date.now(), Date.parse(resource.updated_at) + 1)).toISOString()
+}
+
+function validateCategoryIds(categoryIds) {
+  const ids = (categoryIds || []).map(Number)
+  if (ids.some((id) => !categories.some((item) => item.id === id))) {
+    throw validationError({ category_ids: ['برخی از شناسه‌های دسته انتخاب‌شده وجود ندارند.'] })
+  }
+  return ids
 }
 
 function validateTagIds(value) {
@@ -629,6 +703,13 @@ export async function createResource(payload = {}) {
   if (!String(payload.title || '').trim()) {
     throw apiError(400, { code: 'validation_error', message: 'ورودی نامعتبر است.', errors: { title: ['عنوان الزامی است.'] } })
   }
+  const categoryIds = validateCategoryIds(payload.category_ids)
+  if (isRestrictedLibrarian(user)) {
+    const scopeIds = scopeCategoryIds(user)
+    if (!categoryIds.every((id) => scopeIds.has(id))) {
+      throw validationError({ category_ids: ['دسته‌های انتخاب‌شده خارج از محدوده‌ی مجاز شما هستند.'] })
+    }
+  }
   const tagIds = validateTagIds(payload.tag_ids)
   const resource = {
     id: crypto.randomUUID(),
@@ -638,7 +719,7 @@ export async function createResource(payload = {}) {
     publication_year: payload.publication_year || null,
     calendar: payload.calendar || '',
     language: payload.language || 'fa',
-    categories: (payload.category_ids || []).map((id) => categories.find((item) => item.id === id)).filter(Boolean),
+    categories: categoryIds.map((id) => categories.find((item) => item.id === id)).filter(Boolean).map((item) => ({ id: item.id, name: item.name })),
     tag_ids: tagIds,
     keywords: payload.keywords || '', description: payload.description || '', isbn: payload.isbn || '',
     status: 'draft', access_policy: payload.access_policy || 'public', files: [], file_type: null,
@@ -654,6 +735,7 @@ export async function updateResource(id, payload = {}) {
   const user = currentUser()
   requireStaff(user)
   const resource = findActiveResource(id)
+  requireManageable(user, resource)
   const timestamp = payload.updated_at
   const version = typeof timestamp === 'string' && /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/.test(timestamp)
     ? Date.parse(timestamp) : NaN
@@ -673,7 +755,27 @@ export async function updateResource(id, payload = {}) {
   if (payload.title !== undefined) resource.title = payload.title.trim()
   if (payload.publisher !== undefined) resource.publisher = payload.publisher
   if (payload.author_ids !== undefined) resource.authors = payload.author_ids.map((authorId) => authors.find((item) => item.id === authorId)).filter(Boolean)
-  if (payload.category_ids !== undefined) resource.categories = payload.category_ids.map((categoryId) => categories.find((item) => item.id === categoryId)).filter(Boolean)
+  if (payload.category_ids !== undefined) {
+    const categoryIds = validateCategoryIds(payload.category_ids)
+    if (isRestrictedLibrarian(user)) {
+      const scopeIds = scopeCategoryIds(user)
+      const originalIds = new Set((resource.categories || []).map((category) => category.id))
+      // دسته‌ی بیرون از محدوده که از قبل روی منبع بوده می‌ماند؛ فقط افزودن دسته‌ی تازه بیرون از محدوده ممنوع است.
+      const allowed = new Set([...scopeIds, ...originalIds])
+      if (!categoryIds.every((categoryId) => allowed.has(categoryId))) {
+        throw validationError({ category_ids: ['دسته‌های انتخاب‌شده خارج از محدوده‌ی مجاز شما هستند.'] })
+      }
+      const creatorId = resource.created_by?.id ?? resource.created_by_id
+      const stillManageable = creatorId === user.id || categoryIds.some((categoryId) => scopeIds.has(categoryId))
+      if (!stillManageable) {
+        throw validationError({ category_ids: ['منبع پس از ویرایش باید در محدوده‌ی مجاز شما بماند.'] })
+      }
+    }
+    resource.categories = categoryIds
+      .map((categoryId) => categories.find((item) => item.id === categoryId))
+      .filter(Boolean)
+      .map((item) => ({ id: item.id, name: item.name }))
+  }
   if (nextTagIds !== null) resource.tag_ids = nextTagIds
   for (const key of ['publication_year', 'calendar', 'language', 'description', 'keywords', 'isbn', 'access_policy']) {
     if (payload[key] !== undefined) resource[key] = payload[key]
@@ -689,6 +791,7 @@ export async function uploadResourceFile(id, file) {
   if (!isStaff(user)) throw apiError(403, { code: 'forbidden', message: 'اجازه بارگذاری فایل ندارید.' })
   const resource = resources.find((item) => item.id === id)
   if (!resource) throw apiError(404, { code: 'not_found', message: 'منبع پیدا نشد.' })
+  requireManageable(user, resource)
 
   const name = file?.name || ''
   const lower = name.toLowerCase()
@@ -744,6 +847,7 @@ export async function requestExtraction(resourceId, fileId) {
   const user = currentUser()
   requireStaff(user)
   const resource = findActiveResource(resourceId)
+  requireManageable(user, resource)
   const file = (resource.files || []).find(
     (item) => String(item.id) === String(fileId) && item.is_current !== false,
   )
@@ -762,6 +866,53 @@ export async function requestExtraction(resourceId, fileId) {
   file.extracted_at = null
   return { id: file.id, extraction_status: 'pending' }
 }
+
+// ───────── دریافت فایل (قرارداد ۲.۱ بخش ۲) ─────────
+
+// توکن نامعتبر حتی برای منبع عمومی 401 است؛ نبودن توکن یعنی مهمان.
+async function resourceFileBlob(id, params, operation) {
+  await delay()
+  const token = getAccessToken() || ''
+  const user = currentUser()
+  if (token && !user) {
+    throw blobError(401, { code: 'unauthorized', message: 'نشست شما منقضی شده است. دوباره وارد شوید.' })
+  }
+
+  const resource = resources.find((item) => item.id === id)
+  if (!resource || !canSee(resource, user)) {
+    throw blobError(404, { code: 'not_found', message: 'منبع پیدا نشد.' })
+  }
+  if (!allows(resource, user, operation)) {
+    throw blobError(403, {
+      code: 'forbidden',
+      message: 'شما مجوز این عملیات را ندارید.',
+    })
+  }
+
+  const currentFiles = (resource.files || []).filter((file) => file.is_current !== false)
+  const rawFile = params?.file
+  let file
+  if (rawFile !== undefined && rawFile !== null) {
+    if (!/^\d+$/.test(String(rawFile))) {
+      throw blobError(400, {
+        code: 'validation_error',
+        message: 'ورودی نامعتبر است.',
+        errors: { file: ['شناسهٔ فایل باید عدد صحیح باشد.'] },
+      })
+    }
+    file = currentFiles.find((item) => String(item.id) === String(rawFile))
+  } else {
+    file = [...currentFiles].sort((a, b) => a.id - b.id)[0]
+  }
+  if (!file) {
+    throw blobError(404, { code: 'not_found', message: 'منبع پیدا نشد.' })
+  }
+
+  return file.file_type === 'epub' ? buildEpubBlob() : buildPdfBlob()
+}
+
+export const readResourceFile = (id, params) => resourceFileBlob(id, params, 'read')
+export const downloadResourceFile = (id, params) => resourceFileBlob(id, params, 'download')
 
 // ───────── احراز هویت ─────────
 
@@ -847,6 +998,14 @@ export async function me() {
     throw apiError(401, { code: 'unauthorized', message: 'برای ادامه باید وارد شوید.' })
   }
   // قرارداد بخش ۱: فقط اشتراک‌های خود کاربر، تازه‌ترین اول، حداکثر ۱۰، با وضعیت مؤثر
+  const scope = isLibrarian(user) ? scopeRecord(user) : null
+  const scopeCategories = scope
+    ? scope.category_ids
+        .map((id) => categories.find((category) => category.id === id))
+        .filter(Boolean)
+        .map((category) => ({ id: category.id, name: category.name }))
+        .sort((a, b) => a.name.localeCompare(b.name, 'fa') || a.id - b.id)
+    : []
   const mine = subscriptions
     .filter((item) => item.user_id === user.id)
     .map((item) => ({
@@ -859,8 +1018,78 @@ export async function me() {
     .sort((a, b) => String(b.start_date).localeCompare(String(a.start_date)))
     .slice(0, 10)
 
-  return { id: user.id, username: user.username, email: user.email, role: user.role, subscriptions: mine }
+  return {
+    id: user.id,
+    username: user.username,
+    email: user.email,
+    role: user.role,
+    subscriptions: mine,
+    scope_restricted: Boolean(scope),
+    scope_categories: scopeCategories,
+  }
 }
+
+function scopeResponse(user) {
+  const scope = scopeRecord(user)
+  if (!scope) return { restricted: false, categories: [] }
+  const rows = scope.category_ids
+    .map((id) => categories.find((category) => category.id === id))
+    .filter(Boolean)
+    .map((category) => ({ id: category.id, name: category.name }))
+    .sort((a, b) => a.name.localeCompare(b.name, 'fa') || a.id - b.id)
+  return { restricted: true, categories: rows }
+}
+
+function findScopeTarget(id) {
+  const user = users.find((item) => String(item.id) === String(id))
+  if (!user) throw apiError(404, { code: 'not_found', message: 'کاربر پیدا نشد.' })
+  if (!isLibrarian(user)) {
+    throw validationError({
+      non_field_errors: ['محدوده‌ی کتابدار فقط برای کاربر با نقش کتابدار تعریف می‌شود.'],
+    })
+  }
+  return user
+}
+
+// GET /users/{id}/scope/ ← ۲۰۰؛ فقط مدیر و فقط برای کتابدار
+export async function getUserScope(id) {
+  await delay()
+  requireAdmin(currentUser())
+  return scopeResponse(findScopeTarget(id))
+}
+
+// PUT /users/{id}/scope/ ← ۲۰۰ با { restricted, category_ids }
+export async function updateUserScope(id, payload = {}) {
+  await delay()
+  requireAdmin(currentUser())
+  const user = findScopeTarget(id)
+  const errors = {}
+  if (payload.restricted !== true && payload.restricted !== false) {
+    errors.restricted = ['مقدار restricted باید true یا false باشد.']
+  }
+  const rawIds = payload.category_ids === undefined ? [] : payload.category_ids
+  if (!Array.isArray(rawIds) || rawIds.some((value) => !Number.isInteger(Number(value)))) {
+    errors.category_ids = ['شناسه‌ی هر دسته باید عدد صحیح باشد.']
+  }
+  if (Object.keys(errors).length) throw validationError(errors)
+
+  const restricted = payload.restricted
+  const categoryIds = restricted ? [...new Set(rawIds.map(Number))].sort((a, b) => a - b) : []
+  if (restricted && categoryIds.some((categoryId) => !categories.some((category) => category.id === categoryId))) {
+    throw validationError({ category_ids: ['برخی از شناسه‌های دسته انتخاب‌شده وجود ندارند.'] })
+  }
+
+  const index = librarianScopes.findIndex((item) => item.user_id === user.id)
+  if (!restricted) {
+    if (index !== -1) librarianScopes.splice(index, 1)
+  } else if (index === -1) {
+    librarianScopes.push({ user_id: user.id, category_ids: categoryIds })
+  } else {
+    librarianScopes[index].category_ids = categoryIds
+  }
+  return scopeResponse(user)
+}
+
 
 // ───────── کاربران و مجوز اختصاصی (بخش‌های ۲ و ۳ قرارداد ۲.۰) ─────────
 
@@ -919,6 +1148,7 @@ function panelResourceRow(resource, files) {
   )
   return {
     id, title, authors, status, access_policy, created_by, created_at, updated_at,
+    can_manage: true,
     file_type: newestFirst[0]?.file_type ?? null,
     files: newestFirst.sort((a, b) => a.id - b.id).map((file) => ({
       ...fileSummary(file),
@@ -930,7 +1160,8 @@ function panelResourceRow(resource, files) {
 
 export async function listPanelResources(params = {}) {
   await delay()
-  requireStaff(currentUser())
+  const user = currentUser()
+  requireStaff(user)
   const { status, access_policy, file_type, extraction } = params
   const rawTagValues = [].concat(params.tag ?? []).filter((id) => id !== '' && id != null)
   if (rawTagValues.some((id) => !/^\d+$/.test(String(id)))) {
@@ -958,6 +1189,7 @@ export async function listPanelResources(params = {}) {
 
   const matches = []
   for (const resource of resources) {
+    if (!canManageResource(user, resource)) continue
     if (resource.is_deleted || (status && resource.status !== status) ||
         (access_policy && resource.access_policy !== access_policy)) continue
     if (wantedTags.length > 0 && !(resource.tag_ids || []).some((id) => wantedTags.includes(String(id)))) continue
@@ -988,6 +1220,7 @@ const toUser = (user) => ({
   is_active: user.is_active !== false,
   date_joined: user.date_joined ?? null,
   last_login: user.last_login ?? null,
+  scope_restricted: isLibrarian(user) ? Boolean(scopeRecord(user)) : null,
 })
 
 // نقش‌هایی که از مسیر /users/ قابل دادن هستند؛ ارتقا به مدیر از این مسیر ممکن نیست
@@ -1161,6 +1394,10 @@ export async function updateUser(id, payload = {}) {
 
   if (payload.role !== undefined) user.role = payload.role
   if (nextActive !== undefined) user.is_active = nextActive
+  if (user.role !== 'librarian') {
+    const scopeIndex = librarianScopes.findIndex((item) => item.user_id === user.id)
+    if (scopeIndex !== -1) librarianScopes.splice(scopeIndex, 1)
+  }
   return toUser(user)
 }
 
@@ -1737,4 +1974,197 @@ export async function deletePanelTag(id) {
     if (resource.tag_ids) resource.tag_ids = resource.tag_ids.filter((tagId) => tagId !== tag.id)
   }
   tags.splice(tags.indexOf(tag), 1)
+}
+
+// ───────── گزارش‌ها (بخش ۶ قرارداد ۲.۱) ─────────
+
+const REPORT_DEFAULT_DAYS = 30
+const REPORT_MAX_DAYS = 366
+const REPORT_LIMIT_DEFAULT = 10
+const REPORT_LIMIT_MAX = 50
+const REPORT_BAD_TIME = 'مقدار باید تاریخ (مثل 2026-12-09) یا زمان ISO (مثل 2026-12-09T10:30:00Z) باشد.'
+
+// متن تعریف‌ها همان متن فارسی سرور است؛ فرانت آن را کنار شاخص نشان می‌دهد.
+const REPORT_DEFINITIONS = {
+  page_views: 'تعداد دفعاتی که صفحه‌ی یک منبع با موفقیت بارگذاری شده است. این عدد به دریافت فایل ربطی ندارد.',
+  reads: 'تعداد مطالعه‌های آنلاین موفق (فایل واقعاً تحویل داده شده است).',
+  downloads: 'تعداد دانلودهای موفق؛ فقط وقتی فایل واقعاً تحویل داده شده. دیدن صفحه‌ی منبع دانلود حساب نمی‌شود.',
+  failed_reads: 'درخواست‌هایی که مجوز داشتند ولی فایل خوانده نشد (مثلاً فایل روی سرور نبود).',
+  failed_downloads: 'درخواست‌هایی که مجوز داشتند ولی فایل خوانده نشد (مثلاً فایل روی سرور نبود).',
+  active_users: 'تعداد کاربران واردشده‌ای که در بازه دست‌کم یک مشاهده، مطالعه یا دانلود موفق داشته‌اند.',
+}
+
+const REPORT_METRIC_DEFINITIONS = {
+  page_view: 'page_views',
+  read: 'reads',
+  download: 'downloads',
+}
+
+const reportIso = (ms) => `${new Date(ms).toISOString().slice(0, 19)}Z`
+
+// مثل _parse_bound بک‌اند: تاریخ بدون ساعت برای «تا» تا پایان همان روز UTC است.
+function parseReportBound(raw, key, isEnd) {
+  const text = String(raw ?? '').trim()
+  const fail = () => {
+    throw validationError({ [key]: [REPORT_BAD_TIME] })
+  }
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) {
+    const start = Date.parse(`${text}T00:00:00.000Z`)
+    if (Number.isNaN(start) || new Date(start).toISOString().slice(0, 10) !== text) fail()
+    return isEnd
+      ? { value: start + 24 * 60 * 60 * 1000, exclusive: true }
+      : { value: start, exclusive: false }
+  }
+  if (!/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/.test(text)) fail()
+  let normalized = text.replace(' ', 'T')
+  // زمان بدون منطقه‌ی زمانی UTC حساب می‌شود.
+  if (!/(Z|[+-]\d{2}:?\d{2})$/i.test(normalized)) normalized += 'Z'
+  const value = Date.parse(normalized)
+  if (Number.isNaN(value)) fail()
+  return { value, exclusive: false }
+}
+
+// کلید خطا: to اگر آمده باشد، وگرنه from؛ مثل resolve_range بک‌اند.
+function resolveReportRange(params = {}) {
+  const rawFrom = String(params.from ?? '').trim()
+  const rawTo = String(params.to ?? '').trim()
+  const key = rawTo ? 'to' : 'from'
+  let upper
+  let exclusive
+  if (rawTo) {
+    const parsed = parseReportBound(rawTo, 'to', true)
+    upper = parsed.value
+    exclusive = parsed.exclusive
+  } else {
+    upper = Date.now()
+    exclusive = false
+  }
+  const lower = rawFrom
+    ? parseReportBound(rawFrom, 'from', false).value
+    : upper - REPORT_DEFAULT_DAYS * 24 * 60 * 60 * 1000
+
+  if (lower > upper || (exclusive && lower >= upper)) {
+    throw validationError({ [key]: ['پایان بازه نباید قبل از شروع آن باشد.'] })
+  }
+  if (upper - lower > REPORT_MAX_DAYS * 24 * 60 * 60 * 1000) {
+    throw validationError({ [key]: [`بازه نباید بیشتر از ${REPORT_MAX_DAYS} روز باشد.`] })
+  }
+  const shownUpper = exclusive ? upper - 1000 : upper
+  return { lower, upper, exclusive, shown: { from: reportIso(lower), to: reportIso(shownUpper) } }
+}
+
+function reportInRange(iso, range) {
+  const time = Date.parse(iso)
+  if (time < range.lower) return false
+  return range.exclusive ? time < range.upper : time <= range.upper
+}
+
+// GET /reports/overview/ ← فقط مدیر؛ منابع و کاربران وضعیت همین لحظه‌اند.
+export async function reportOverview(params = {}) {
+  await delay()
+  requireAdmin(currentUser())
+  const range = resolveReportRange(params)
+  const now = Date.now()
+
+  const live = resources.filter((resource) => !resource.is_deleted)
+  const byStatus = { draft: 0, published: 0, archived: 0 }
+  for (const resource of live) byStatus[resource.status] = (byStatus[resource.status] || 0) + 1
+
+  const byRole = {
+    admin: users.filter((user) => user.role === 'admin' || user.is_superuser).length,
+    librarian: users.filter((user) => user.role === 'librarian' && !user.is_superuser).length,
+    user: users.filter((user) => user.role === 'user' && !user.is_superuser).length,
+  }
+
+  const usage = {
+    page_views: 0,
+    reads: 0,
+    downloads: 0,
+    failed_reads: 0,
+    failed_downloads: 0,
+    active_users: 0,
+  }
+  const activeUsers = new Set()
+  for (const event of usageEvents) {
+    if (!reportInRange(event.created_at, range)) continue
+    if (event.kind === 'page_view' && event.success) usage.page_views += 1
+    if (event.kind === 'read') {
+      if (event.success) usage.reads += 1
+      else usage.failed_reads += 1
+    }
+    if (event.kind === 'download') {
+      if (event.success) usage.downloads += 1
+      else usage.failed_downloads += 1
+    }
+    if (event.success && event.user_id != null) activeUsers.add(event.user_id)
+  }
+  usage.active_users = activeUsers.size
+
+  return {
+    range: range.shown,
+    resources: {
+      total: live.length,
+      by_status: byStatus,
+      created_in_range: live.filter((resource) => reportInRange(resource.created_at, range)).length,
+    },
+    users: {
+      total: users.length,
+      active: users.filter((user) => user.is_active).length,
+      by_role: byRole,
+    },
+    subscriptions: {
+      active_now: subscriptions.filter(
+        (sub) => sub.status === 'active' && Date.parse(sub.start_date) <= now && Date.parse(sub.end_date) > now,
+      ).length,
+    },
+    usage,
+    definitions: { ...REPORT_DEFINITIONS },
+  }
+}
+
+function reportLimit(raw) {
+  const text = String(raw ?? '').trim()
+  if (!text) return REPORT_LIMIT_DEFAULT
+  if (!/^[0-9]+$/.test(text) || Number(text) < 1) {
+    throw validationError({ limit: ['مقدار limit باید عدد صحیح مثبت باشد.'] })
+  }
+  return Math.min(Number(text), REPORT_LIMIT_MAX)
+}
+
+// GET /reports/top-resources/ ← فقط مدیر؛ فقط رویدادهای موفق و منابع حذف‌نشده.
+export async function reportTopResources(params = {}) {
+  await delay()
+  requireAdmin(currentUser())
+  const metric = String(params.metric ?? '').trim()
+  if (!Object.hasOwn(REPORT_METRIC_DEFINITIONS, metric)) {
+    throw validationError({ metric: ['metric الزامی است و باید page_view، read یا download باشد.'] })
+  }
+  const limit = reportLimit(params.limit)
+  const range = resolveReportRange(params)
+  const definitionKey = REPORT_METRIC_DEFINITIONS[metric]
+
+  const counts = new Map()
+  for (const event of usageEvents) {
+    if (event.kind !== metric || !event.success || !reportInRange(event.created_at, range)) continue
+    const resource = resources.find((item) => item.id === event.resource_id && !item.is_deleted)
+    if (!resource) continue
+    counts.set(resource, (counts.get(resource) || 0) + 1)
+  }
+
+  const results = [...counts.entries()]
+    .sort((a, b) => b[1] - a[1] || (a[0].id < b[0].id ? -1 : 1))
+    .slice(0, limit)
+    .map(([resource, count]) => ({
+      id: resource.id,
+      title: resource.title,
+      status: resource.status,
+      count,
+    }))
+
+  return {
+    metric,
+    range: range.shown,
+    results,
+    definitions: { [definitionKey]: REPORT_DEFINITIONS[definitionKey] },
+  }
 }

@@ -24,6 +24,7 @@ export const MENU_SECTIONS = [
       { to: '/dashboard/activity', label: 'سابقه عملیات', description: 'سابقه انتشار، بایگانی و تغییر سیاست', access: isAdmin },
       { to: '/dashboard/categories', label: 'دسته‌بندی‌ها', description: 'مدیریت درخت دسته‌بندی‌ها', access: isAdmin },
       { to: '/dashboard/tags', label: 'برچسب‌ها', description: 'مدیریت برچسب‌های منابع', access: isAdmin },
+      { to: '/dashboard/reports', label: 'گزارش‌ها', description: 'نمای کلی مصرف و پرمراجعه‌ترین منابع', access: isAdmin },
     ],
   },
   {

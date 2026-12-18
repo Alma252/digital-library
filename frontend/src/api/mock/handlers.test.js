@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { parseApiError } from '../../utils/errors.js'
 import { clearTokens, setTokens } from '../tokens.js'
 import * as mock from './handlers.js'
-import { categories, grants, plans, resources, subscriptions, tags, users } from './data.js'
+import { librarianScopes, resources, subscriptions, tags, users, categories, grants, plans } from './data.js'
 
 const failure = async (run) => {
   try {
@@ -539,7 +539,7 @@ describe('mock: فهرست کاربران (بخش ۳ قرارداد ۲.۰)', () 
     await loginAs('admin', 'admin1234')
     const data = await mock.listUsers({})
     expect(Object.keys(data.results[0]).sort()).toEqual(
-      ['date_joined', 'email', 'id', 'is_active', 'last_login', 'role', 'username'].sort(),
+      ['date_joined', 'email', 'id', 'is_active', 'last_login', 'role', 'scope_restricted', 'username'].sort(),
     )
     // تست‌های پیشین ممکن است کاربر تازه‌ای ثبت کرده باشند
     expect(data.results.map((item) => item.username)).toEqual(
@@ -590,7 +590,7 @@ describe('mock: ساخت و تغییر کاربر (بخش ۳ قرارداد ۲.�
     })
     expect(created).toMatchObject({ username: 'cataloger', role: 'librarian', is_active: true })
     expect(Object.keys(created).sort()).toEqual(
-      ['date_joined', 'email', 'id', 'is_active', 'last_login', 'role', 'username'].sort(),
+      ['date_joined', 'email', 'id', 'is_active', 'last_login', 'role', 'scope_restricted', 'username'].sort(),
     )
     expect(created).not.toHaveProperty('password')
     clearTokens()
@@ -1088,6 +1088,174 @@ describe('mock: فهرست منابع پنل', () => {
   })
 })
 
+describe('mock: حدود اختیار کتابدار (F15، بخش ۵ قرارداد ۲.۱)', () => {
+  const resourceId = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+  const snapshotScopes = () => librarianScopes.map((item) => ({ ...item, category_ids: [...item.category_ids] }))
+
+  it('scope endpoints, فهرست کاربران و /auth/me', async () => {
+    const initialScopes = snapshotScopes()
+    try {
+      await loginAs('librarian_scoped', 'lib12345')
+      const profile = await mock.me()
+      expect(profile.scope_restricted).toBe(true)
+      expect(profile.scope_categories).toEqual([{ id: 1, name: 'ادبیات' }])
+
+      await loginAs('admin', 'admin1234')
+      expect(await mock.getUserScope(7)).toEqual({
+        restricted: true,
+        categories: [{ id: 1, name: 'ادبیات' }],
+      })
+      expect(await mock.getUserScope(2)).toEqual({ restricted: false, categories: [] })
+
+      const usersPage = await mock.listUsers({ page_size: 50 })
+      const rows = Object.fromEntries(usersPage.results.map((item) => [item.username, item]))
+      expect(rows.librarian.scope_restricted).toBe(false)
+      expect(rows.librarian_scoped.scope_restricted).toBe(true)
+      expect(rows.admin.scope_restricted).toBeNull()
+      expect(rows.user.scope_restricted).toBeNull()
+
+      const nonLibrarian = await failure(() => mock.getUserScope(3))
+      expect(nonLibrarian.status).toBe(400)
+      expect(nonLibrarian.formErrors.join(' ')).toContain('کتابدار')
+
+      const badCategory = await failure(() =>
+        mock.updateUserScope(7, { restricted: true, category_ids: [999] }),
+      )
+      expect(badCategory.status).toBe(400)
+      expect(badCategory.fieldErrors.category_ids).toBeTruthy()
+
+      const changed = await mock.updateUserScope(7, { restricted: true, category_ids: [2] })
+      expect(changed).toEqual({ restricted: true, categories: [{ id: 2, name: 'تاریخ' }] })
+      const cleared = await mock.updateUserScope(7, { restricted: false, category_ids: [2] })
+      expect(cleared).toEqual({ restricted: false, categories: [] })
+    } finally {
+      librarianScopes.splice(0, librarianScopes.length, ...initialScopes)
+      clearTokens()
+    }
+  })
+
+  it('تغییر نقش کتابدار، محدوده‌ی او را پاک می‌کند', async () => {
+    const initialScopes = snapshotScopes()
+    const scopedUser = users.find((item) => item.id === 7)
+    try {
+      await loginAs('admin', 'admin1234')
+      const changed = await mock.updateUser(7, { role: 'user' })
+      expect(changed.scope_restricted).toBeNull()
+      expect(librarianScopes.some((item) => item.user_id === 7)).toBe(false)
+      const back = await mock.updateUser(7, { role: 'librarian' })
+      expect(back.scope_restricted).toBe(false)
+    } finally {
+      scopedUser.role = 'librarian'
+      scopedUser.is_active = true
+      librarianScopes.splice(0, librarianScopes.length, ...initialScopes)
+      clearTokens()
+    }
+  })
+
+  it('کتابدار محدودشده فقط منابع محدوده را مدیریت می‌کند و بیرون محدوده ۴۰۳/۴۰۴ است', async () => {
+    const initialResources = [...resources]
+    const initialScopes = snapshotScopes()
+    try {
+      await loginAs('librarian_scoped', 'lib12345')
+
+      // منبع منتشرشده‌ی عمومی بیرون محدوده: دیده می‌شود ولی مدیریت نمی‌شود
+      const outside = await mock.getResource(resourceId(2))
+      expect(outside.can_manage).toBe(false)
+      const editOutside = await failure(() =>
+        mock.updateResource(resourceId(2), { title: 'تغییر', updated_at: outside.updated_at }),
+      )
+      expect(editOutside.status).toBe(403)
+      expect(editOutside.message).toBe('این منبع در محدوده‌ی مدیریت شما نیست.')
+      expect((await failure(() => mock.publishResource(resourceId(2)))).status).toBe(403)
+
+      // پیش‌نویس بیرون محدوده ۴۰۴ است
+      expect((await failure(() => mock.getResource(resourceId(9)))).status).toBe(404)
+      expect((await failure(() => mock.updateResource(resourceId(9), { title: 'x', updated_at: new Date().toISOString() }))).status).toBe(404)
+
+      // منبع داخل محدوده (دسته‌ی ادبیات) مدیریت‌شدنی است
+      const inside = await mock.getResource(resourceId(5))
+      expect(inside.can_manage).toBe(true)
+
+      // پنل فقط منابع مدیریت‌شدنی را می‌دهد
+      const panel = await mock.listPanelResources({ page_size: 50 })
+      expect(panel.results.length).toBeGreaterThan(0)
+      expect(panel.results.every((item) => item.can_manage === true)).toBe(true)
+      expect(panel.results.some((item) => item.id === resourceId(5))).toBe(true)
+      expect(panel.results.some((item) => item.id === resourceId(2))).toBe(false)
+
+      // فهرست عمومی: اجتماع منابع مدیریت‌شدنی و منتشرشده‌های قابل‌دیدن
+      const list = await mock.listResources({ page_size: 50 })
+      const ids = list.results.map((item) => item.id)
+      expect(ids).toContain(resourceId(5))
+      expect(ids).toContain(resourceId(18))
+      expect(ids).toContain(resourceId(2))
+      expect(ids).not.toContain(resourceId(9))
+
+      // ساخت با دسته‌ی بیرون محدوده ۴۰۰؛ با زیرشاخه‌ی محدوده مجاز است
+      const rejected = await failure(() =>
+        mock.createResource({ title: 'بیرون', category_ids: [2] }),
+      )
+      expect(rejected.status).toBe(400)
+      expect(rejected.fieldErrors.category_ids).toBeTruthy()
+      const created = await mock.createResource({ title: 'داخل', category_ids: [6] })
+      expect(created.can_manage).toBe(true)
+      const ownEmptied = await mock.updateResource(created.id, {
+        category_ids: [],
+        updated_at: created.updated_at,
+      })
+      expect(ownEmptied.categories).toEqual([])
+
+      // دسته‌ی بیرون که از قبل روی منبع است می‌ماند؛ افزودن بیرونی و خروج از محدوده ۴۰۰ است
+      const stamp = new Date().toISOString()
+      const temp = {
+        id: '00000000-0000-4000-8000-000000000099',
+        title: 'منبع محدوده',
+        authors: [],
+        categories: [
+          { id: 1, name: 'ادبیات' },
+          { id: 2, name: 'تاریخ' },
+        ],
+        status: 'published',
+        access_policy: 'public',
+        created_by: { id: 2, username: 'librarian' },
+        created_at: stamp,
+        updated_at: stamp,
+        files: [],
+        file_type: 'pdf',
+      }
+      resources.unshift(temp)
+      const kept = await mock.updateResource(temp.id, {
+        title: 'منبع محدوده',
+        category_ids: [1, 2],
+        updated_at: temp.updated_at,
+      })
+      expect(kept.categories.map((item) => item.id).sort()).toEqual([1, 2])
+
+      const addedOutside = await failure(() =>
+        mock.updateResource(temp.id, {
+          category_ids: [1, 2, 3],
+          updated_at: kept.updated_at,
+        }),
+      )
+      expect(addedOutside.status).toBe(400)
+      expect(addedOutside.fieldErrors.category_ids).toBeTruthy()
+      const emptiedScope = await failure(() =>
+        mock.updateResource(temp.id, { category_ids: [2], updated_at: kept.updated_at }),
+      )
+      expect(emptiedScope.status).toBe(400)
+      expect(emptiedScope.fieldErrors.category_ids).toBeTruthy()
+      const removedOutside = await mock.updateResource(temp.id, {
+        category_ids: [1],
+        updated_at: kept.updated_at,
+      })
+      expect(removedOutside.categories.map((item) => item.id)).toEqual([1])
+    } finally {
+      resources.splice(0, resources.length, ...initialResources)
+      librarianScopes.splice(0, librarianScopes.length, ...initialScopes)
+      clearTokens()
+    }
+  })
+})
 describe('mock: دسته‌بندی و برچسب (بخش ۱ قرارداد ۲.۱)', () => {
   beforeEach(() => clearTokens())
 
@@ -1312,6 +1480,7 @@ describe('mock: دسته‌بندی و برچسب (بخش ۱ قرارداد ۲.�
   })
 })
 
+
 describe('mock: پیشنهاد عبارت (بخش ۷ قرارداد ۲.۱)', () => {
   beforeEach(() => {
     clearTokens()
@@ -1373,5 +1542,107 @@ describe('mock: پیشنهاد عبارت (بخش ۷ قرارداد ۲.۱)', () 
       text: 'نقد ادبی معاصر',
       type: 'title',
     })
+  })
+})
+
+describe('mock: گزارش‌ها (بخش ۶ قرارداد ۲.۱)', () => {
+  beforeEach(() => {
+    clearTokens()
+    // تست‌های قبلی ممکن است منبعی را حذف‌نرم‌شده رها کرده باشند؛ گزارش وضعیت منابع زنده را می‌شمارد.
+    for (const resource of resources) {
+      resource.is_deleted = false
+      delete resource.deleted_at
+    }
+  })
+
+  it('نمای کلی شکل درست، تعریف‌ها و شمارش‌های بدون تداخل دارد', async () => {
+    await loginAs('admin', 'admin1234')
+    const data = await mock.reportOverview({})
+    expect(Object.keys(data).sort()).toEqual(
+      ['definitions', 'range', 'resources', 'subscriptions', 'usage', 'users'].sort(),
+    )
+    expect(Object.keys(data.usage).sort()).toEqual(
+      ['active_users', 'downloads', 'failed_downloads', 'failed_reads', 'page_views', 'reads'].sort(),
+    )
+    expect(data.usage).toEqual({
+      page_views: 8,
+      reads: 3,
+      downloads: 4,
+      failed_reads: 1,
+      failed_downloads: 1,
+      active_users: 2,
+    })
+    expect(data.definitions.page_views).toContain('به دریافت فایل ربطی ندارد')
+    expect(Object.keys(data.definitions).sort()).toEqual(Object.keys(data.usage).sort())
+    expect(data.resources.total).toBe(26)
+    expect(data.users.total).toBe(users.length)
+    expect(data.users.by_role.admin + data.users.by_role.librarian + data.users.by_role.user).toBe(data.users.total)
+    expect(data.resources.by_status).toEqual({ draft: 2, published: 23, archived: 1 })
+    const span = Date.parse(data.range.to) - Date.parse(data.range.from)
+    expect(Math.abs(span - 30 * 86400000)).toBeLessThan(5000)
+    expect(data.roles).toBeUndefined()
+    expect(JSON.stringify(data)).not.toMatch(/@example\.com|username/)
+  })
+
+  it('بازه: to بدون ساعت تا پایان روز UTC و خطاها زیر کلید درست', async () => {
+    await loginAs('admin', 'admin1234')
+    expect((await mock.reportOverview({ to: '2026-12-09' })).range).toEqual({
+      from: '2026-11-10T00:00:00Z',
+      to: '2026-12-09T23:59:59Z',
+    })
+    expect(
+      (await mock.reportOverview({ from: '2024-01-01', to: '2024-12-31' })).range,
+    ).toEqual({ from: '2024-01-01T00:00:00Z', to: '2024-12-31T23:59:59Z' })
+
+    const reversed = await failure(() => mock.reportOverview({ from: '2026-12-10', to: '2026-12-09' }))
+    expect(reversed.status).toBe(400)
+    expect(reversed.fieldErrors.to).toBeTruthy()
+
+    const tooWide = await failure(() => mock.reportOverview({ from: '2024-01-01', to: '2025-01-01' }))
+    expect(tooWide.fieldErrors.to).toBeTruthy()
+
+    const noTo = await failure(() => mock.reportOverview({ from: '2020-01-01' }))
+    expect(noTo.fieldErrors.from).toBeTruthy()
+
+    const badDate = await failure(() => mock.reportOverview({ to: '2026-13-45' }))
+    expect(badDate.fieldErrors.to).toBeTruthy()
+
+    const badTime = await failure(() => mock.reportOverview({ from: '2026-12-09T25:00:00Z' }))
+    expect(badTime.fieldErrors.from).toBeTruthy()
+  })
+
+  it('پرمراجعه‌ترین منابع: شاخص، limit، ترتیب و نتیجه‌ی خالی', async () => {
+    await loginAs('admin', 'admin1234')
+    const downloads = await mock.reportTopResources({ metric: 'download' })
+    expect(downloads.metric).toBe('download')
+    expect(downloads.results.map((row) => [row.title, row.count])).toEqual([
+      ['تاریخ معاصر ایران', 2],
+      ['مبانی مهندسی نرم‌افزار', 1],
+      ['نقد ادبی معاصر', 1],
+    ])
+    expect(Object.keys(downloads.results[0]).sort()).toEqual(['count', 'id', 'status', 'title'])
+    expect(Object.keys(downloads.definitions)).toEqual(['downloads'])
+    expect(downloads.definitions.downloads).toContain('دیدن صفحه‌ی منبع دانلود حساب نمی‌شود')
+
+    const limited = await mock.reportTopResources({ metric: 'page_view', limit: 1 })
+    expect(limited.results).toHaveLength(1)
+    expect(limited.results[0].count).toBe(2)
+    expect(Object.keys(limited.definitions)).toEqual(['page_views'])
+
+    const empty = await mock.reportTopResources({ metric: 'read', from: '2020-01-01', to: '2020-01-01' })
+    expect(empty.results).toEqual([])
+
+    const noMetric = await failure(() => mock.reportTopResources({}))
+    expect(noMetric.fieldErrors.metric).toBeTruthy()
+    expect((await failure(() => mock.reportTopResources({ metric: 'x' }))).fieldErrors.metric).toBeTruthy()
+    expect((await failure(() => mock.reportTopResources({ metric: 'read', limit: 'abc' }))).fieldErrors.limit).toBeTruthy()
+    expect((await failure(() => mock.reportTopResources({ metric: 'read', limit: '0' }))).fieldErrors.limit).toBeTruthy()
+  })
+
+  it('فقط مدیر گزارش را می‌بیند', async () => {
+    expect((await failure(() => mock.reportOverview({}))).status).toBe(401)
+    await loginAs('librarian', 'lib12345')
+    expect((await failure(() => mock.reportOverview({}))).status).toBe(403)
+    expect((await failure(() => mock.reportTopResources({ metric: 'read' }))).status).toBe(403)
   })
 })
