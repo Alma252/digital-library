@@ -55,7 +55,7 @@ describe('پنل گزارش‌ها (F11)', () => {
     const snapshot = (await screen.findByRole('heading', { name: 'وضعیت همین لحظه' })).closest('section')
     expect(within(snapshot).getByText(/با تغییر بازه عوض/)).toBeInTheDocument()
     expect(within(snapshot).getByText('کل منابع').closest('div')).toHaveTextContent('۲۶')
-    expect(within(snapshot).getByText('کل کاربران').closest('div')).toHaveTextContent('۶')
+    expect(within(snapshot).getByText('کل کاربران').closest('div')).toHaveTextContent('۷')
     expect(screen.getByText('منابع ساخته‌شده در بازه')).toBeInTheDocument()
   })
 

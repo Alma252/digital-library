@@ -44,8 +44,10 @@ export function AuthProvider({ children }) {
   const login = useCallback(async (credentials) => {
     const data = await authApi.login(credentials);
     setTokens({ access: data.access, refresh: data.refresh });
-    setUser(data.user);
-    return data.user;
+    // /auth/me/ فیلدهای محدوده‌ی کتابدار را هم دارد؛ اگر خطا داد، اطلاعات ورود کافی است.
+    const profile = await authApi.me().catch(() => data.user);
+    setUser(profile);
+    return profile;
   }, []);
 
   const logout = useCallback(async () => {

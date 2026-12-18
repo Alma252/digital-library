@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthProvider } from '../context/AuthContext.jsx'
 import { login } from '../api/auth.js'
 import { clearTokens, setTokens } from '../api/tokens.js'
@@ -15,6 +15,7 @@ function renderDetail(resourceId, state) {
       <AuthProvider>
         <Routes>
           <Route path="/" element={<p>فهرست</p>} />
+          <Route path="/resources/:id/read" element={<p>صفحه مطالعه</p>} />
           <Route path="/resources/:id" element={<ResourceDetail />} />
         </Routes>
       </AuthProvider>
@@ -22,7 +23,11 @@ function renderDetail(resourceId, state) {
   )
 }
 
-beforeEach(() => clearTokens())
+beforeEach(() => {
+  clearTokens()
+  URL.createObjectURL = vi.fn(() => 'blob:mock')
+  URL.revokeObjectURL = vi.fn()
+})
 
 describe('صفحه جزئیات منبع', () => {
   it('اول اسکلت، بعد عنوان و اطلاعات و فایل‌ها', async () => {
@@ -41,10 +46,21 @@ describe('صفحه جزئیات منبع', () => {
     expect(screen.getByRole('button', { name: 'پیش‌نمایش' })).toBeDisabled()
   })
 
-  it('کلیک روی عملیات، پیام «بعد از آماده‌شدن API» را نشان می‌دهد', async () => {
+  it('کلیک روی مطالعه آنلاین، صفحه مطالعه را باز می‌کند', async () => {
+    renderDetail(id(1))
+    await userEvent.click(await screen.findByRole('button', { name: 'مطالعه آنلاین' }))
+    expect(await screen.findByText('صفحه مطالعه')).toBeInTheDocument()
+  })
+
+  it('دانلود فایل blob را با نام اصلی ذخیره می‌کند', async () => {
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
     renderDetail(id(1))
     await userEvent.click(await screen.findByRole('button', { name: 'دانلود' }))
-    expect(screen.getByRole('status')).toHaveTextContent('API فایل')
+    expect(await screen.findByRole('status')).toHaveTextContent('دانلود آغاز شد.')
+    expect(URL.createObjectURL).toHaveBeenCalledWith(expect.any(Blob))
+    expect(click).toHaveBeenCalledOnce()
+    expect(click.mock.instances[0].download).toBe('book-1.pdf')
+    click.mockRestore()
   })
 
   it('منبع اشتراکی برای کاربر واردشده: دکمه غیرفعال با متن «مجاز نیست»', async () => {
@@ -151,5 +167,28 @@ describe('صفحه جزئیات منبع', () => {
     await userEvent.click(screen.getByRole('button', { name: 'تأیید حذف' }))
 
     expect(await screen.findByText('فهرست')).toBeInTheDocument()
+  })
+
+  it('کتابدار محدود روی منبع بیرون محدوده دکمه‌ی ویرایش/انتشار ندارد و پیام مدیریت را می‌بیند', async () => {
+    const { access, refresh } = await login({ username: 'librarian_scoped', password: 'lib12345' })
+    setTokens({ access, refresh })
+    renderDetail(id(2))
+
+    expect(await screen.findByRole('heading', { level: 1 })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'ویرایش منبع' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'انتشار منبع' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'بایگانی منبع' })).not.toBeInTheDocument()
+    expect(screen.getByText('این منبع در محدوده‌ی مدیریت شما نیست.')).toBeInTheDocument()
+  })
+
+  it('کتابدار محدود روی منبع داخل محدوده دکمه‌های مدیریت را می‌بیند', async () => {
+    const { access, refresh } = await login({ username: 'librarian_scoped', password: 'lib12345' })
+    setTokens({ access, refresh })
+    renderDetail(id(5))
+
+    expect(await screen.findByRole('heading', { level: 1 })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'ویرایش منبع' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'بایگانی منبع' })).toBeInTheDocument()
+    expect(screen.queryByText('این منبع در محدوده‌ی مدیریت شما نیست.')).not.toBeInTheDocument()
   })
 })

@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { me } from '../api/auth.js'
-import { createUser, listUsers, updateUser } from '../api/users.js'
+import { listCategories } from '../api/resources.js'
+import { createUser, getUserScope, listUsers, updateUser, updateUserScope } from '../api/users.js'
 import Pagination from '../components/Pagination.jsx'
 import StateMessage from '../components/StateMessage.jsx'
+import { buildCategoryTree } from '../utils/categoryTree.js'
 import { formMessage, parseApiError } from '../utils/errors.js'
 import { formatDate } from '../utils/format.js'
 import { ROLE_LABELS, roleLabel } from '../utils/roles.js'
@@ -85,6 +87,178 @@ function ConfirmDialog({ title, text, hint, confirmLabel, busy, onConfirm, onCan
   )
 }
 
+function CategoryTree({ nodes, selectedIds, onToggle }) {
+  if (!nodes.length) return null
+  return (
+    <ul className="scope-tree">
+      {nodes.map((node) => (
+        <li key={node.id}>
+          <label className="scope-tree__option">
+            <input
+              type="checkbox"
+              checked={selectedIds.includes(node.id)}
+              onChange={() => onToggle(node.id)}
+            />
+            {node.name}
+          </label>
+          {node.children?.length > 0 && (
+            <CategoryTree nodes={node.children} selectedIds={selectedIds} onToggle={onToggle} />
+          )}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+/**
+ * پنجره‌ی حدود اختیار کتابدار (F15) — بخش ۵ قرارداد ۲.۱.
+ * restricted=false یعنی بدون محدودیت؛ restricted=true یعنی فقط دسته‌های انتخاب‌شده و نوادگانشان.
+ */
+function ScopeDialog({ target, onClose, onSaved }) {
+  const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState(null)
+  const [categories, setCategories] = useState([])
+  const [restricted, setRestricted] = useState(false)
+  const [categoryIds, setCategoryIds] = useState([])
+  const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState(null)
+
+  useEffect(() => {
+    let ignore = false
+    Promise.all([getUserScope(target.id), listCategories()])
+      .then(([scope, categoryRows]) => {
+        if (ignore) return
+        setCategories(categoryRows || [])
+        setRestricted(Boolean(scope?.restricted))
+        setCategoryIds((scope?.categories || []).map((category) => category.id))
+      })
+      .catch((failure) => {
+        if (!ignore) setLoadError(parseApiError(failure))
+      })
+      .finally(() => {
+        if (!ignore) setLoading(false)
+      })
+    return () => {
+      ignore = true
+    }
+  }, [target.id])
+
+  useEffect(() => {
+    function handleKeyDown(event) {
+      if (event.key === 'Escape' && !saving) onClose()
+    }
+    document.addEventListener('keydown', handleKeyDown)
+    return () => document.removeEventListener('keydown', handleKeyDown)
+  }, [onClose, saving])
+
+  function toggleCategory(id) {
+    setCategoryIds((current) =>
+      current.includes(id) ? current.filter((item) => item !== id) : [...current, id],
+    )
+  }
+
+  async function save() {
+    if (saving) return
+    setSaving(true)
+    setSaveError(null)
+    try {
+      await updateUserScope(target.id, {
+        restricted,
+        category_ids: restricted ? categoryIds : [],
+      })
+      onSaved()
+    } catch (failure) {
+      setSaveError(parseApiError(failure))
+      setSaving(false)
+    }
+  }
+
+  const tree = buildCategoryTree(categories)
+  const fieldError = saveError?.fieldErrors?.category_ids
+
+  return (
+    <div className="modal" role="dialog" aria-modal="true" aria-labelledby="scope-title">
+      <div className="modal__box modal__box--wide">
+        <h2 id="scope-title">حدود اختیار «{target.username}»</h2>
+        {loading ? (
+          <p className="page-status" role="status">در حال بارگذاری…</p>
+        ) : loadError ? (
+          <>
+            <p className="form-alert" role="alert">{formMessage(loadError) || loadError.message}</p>
+            <div className="modal__actions">
+              <button type="button" className="btn btn--secondary" onClick={onClose}>بستن</button>
+            </div>
+          </>
+        ) : (
+          <>
+            {saveError && formMessage(saveError) && (
+              <p className="form-alert" role="alert">{formMessage(saveError)}</p>
+            )}
+            <fieldset className="panel-group">
+              <legend className="field__label">محدوده‌ی مدیریت</legend>
+              <label className="panel-radio">
+                <input
+                  type="radio"
+                  name="scope-mode"
+                  checked={!restricted}
+                  onChange={() => setRestricted(false)}
+                />
+                بدون محدودیت
+              </label>
+              <label className="panel-radio">
+                <input
+                  type="radio"
+                  name="scope-mode"
+                  checked={restricted}
+                  onChange={() => setRestricted(true)}
+                />
+                فقط این دسته‌ها
+              </label>
+            </fieldset>
+            <p className="field__hint">
+              {restricted
+                ? 'فقط منابع دسته‌های انتخاب‌شده (و زیرشاخه‌هایشان) مدیریت می‌شود.'
+                : 'کتابدار همه‌ی منابع را مدیریت می‌کند.'}
+            </p>
+
+            {restricted && (
+              <fieldset className={`field scope-tree-field${fieldError ? ' field--error' : ''}`}>
+                <legend className="field__label">دسته‌های مجاز</legend>
+                {categories.length === 0 ? (
+                  <p className="field__hint">دسته‌ای ثبت نشده است.</p>
+                ) : (
+                  <CategoryTree
+                    nodes={tree}
+                    selectedIds={categoryIds}
+                    onToggle={toggleCategory}
+                  />
+                )}
+                {fieldError && <p className="field__error">{fieldError}</p>}
+              </fieldset>
+            )}
+
+            {restricted && categoryIds.length === 0 && (
+              <p className="form-warning" role="status">
+                حالت محدودشده با فهرست خالی یعنی «فقط منابع ساخته‌ی خودش»؛ کتابدار فقط منابعی را که
+                خودش ساخته مدیریت می‌کند.
+              </p>
+            )}
+
+            <div className="modal__actions">
+              <button type="button" className="btn btn--primary" onClick={save} disabled={saving}>
+                {saving ? 'در حال ذخیره…' : 'ذخیره حدود اختیار'}
+              </button>
+              <button type="button" className="btn btn--secondary" onClick={onClose} disabled={saving}>
+                انصراف
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  )
+}
+
 const login = (value) => (value ? formatDate(value) : 'بدون ورود')
 
 /**
@@ -111,6 +285,7 @@ export default function Users() {
   // pending: { user, kind: 'role', role } یا { user, kind: 'deactivate' }
   const [pending, setPending] = useState(null)
   const [saving, setSaving] = useState(false)
+  const [scopeTarget, setScopeTarget] = useState(null)
 
   const requestKey = JSON.stringify({
     page,
@@ -494,6 +669,7 @@ export default function Users() {
                 <tr>
                   <th scope="col">کاربر</th>
                   <th scope="col">نقش</th>
+                  <th scope="col">حدود اختیار</th>
                   <th scope="col">وضعیت</th>
                   <th scope="col">عضویت</th>
                   <th scope="col">آخرین ورود</th>
@@ -546,6 +722,29 @@ export default function Users() {
                         )}
                       </td>
                       <td>
+                        {user.role === 'librarian' ? (
+                          <>
+                            <span className="user-scope-state">
+                              {user.scope_restricted ? 'فقط این دسته‌ها' : 'بدون محدودیت'}
+                            </span>
+                            <button
+                              type="button"
+                              className="btn btn--secondary btn--sm"
+                              aria-label={`حدود اختیار ${user.username}`}
+                              onClick={() => {
+                                setNotice('')
+                                setActionError(null)
+                                setScopeTarget(user)
+                              }}
+                            >
+                              حدود اختیار
+                            </button>
+                          </>
+                        ) : (
+                          <span className="user-hint">—</span>
+                        )}
+                      </td>
+                      <td>
                         <span className={`user-state user-state--${user.is_active ? 'active' : 'inactive'}`}>
                           {user.is_active ? 'فعال' : 'غیرفعال'}
                         </span>
@@ -594,6 +793,21 @@ export default function Users() {
           نقش و وضعیت حساب خودتان را نمی‌شود از این صفحه عوض کرد.
         </p>
       )}
+
+      {scopeTarget &&
+        createPortal(
+          <ScopeDialog
+            target={scopeTarget}
+            onClose={() => setScopeTarget(null)}
+            onSaved={() => {
+              const username = scopeTarget.username
+              setScopeTarget(null)
+              setNotice(`حدود اختیار «${username}» ذخیره شد.`)
+              reload()
+            }}
+          />,
+          document.body,
+        )}
 
       {pending &&
         createPortal(

@@ -12,6 +12,13 @@ export const users = [
   { id: 5, username: 'restricted_demo', email: 'restricted_demo@example.com', password: 'demo1234', role: 'user', is_active: true, date_joined: '2026-10-07T08:00:00Z', last_login: null },
   // حساب superuser مثل بک‌اند با نقش admin نمایش داده می‌شود و از مسیر /users/ تغییرپذیر نیست
   { id: 6, username: 'superadmin', email: 'superadmin@example.com', password: 'super12345', role: 'admin', is_active: true, is_superuser: true, date_joined: '2026-08-20T08:00:00Z', last_login: '2026-12-01T08:00:00Z' },
+  // کتابدار محدودشده به دسته‌ی «ادبیات» (و زیرشاخه‌هایش)؛ کتابدار id 2 بدون محدودیت است.
+  { id: 7, username: 'librarian_scoped', email: 'librarian_scoped@example.com', password: 'lib12345', role: 'librarian', is_active: true, date_joined: '2026-09-06T08:00:00Z', last_login: '2026-12-09T08:00:00Z' },
+]
+
+// محدوده‌ی مدیریت کتابدار (بخش ۵ قرارداد ۲.۱). نبودن ردیف یعنی بدون محدودیت.
+export const librarianScopes = [
+  { user_id: 7, category_ids: [1] },
 ]
 
 // parent شناسه‌ی والد یا null است؛ مثل GET /categories/ قرارداد ۲.۱
@@ -25,6 +32,7 @@ export const categories = [
   { id: 7, name: 'شعر', parent: 1 },
   { id: 8, name: 'تاریخ معاصر', parent: 2 },
   { id: 9, name: 'شعر معاصر', parent: 7 },
+  { id: 10, name: 'هوش مصنوعی', parent: 3 },
 ]
 
 export const tags = [
@@ -44,6 +52,7 @@ export const authors = [
 ]
 
 const catById = (id) => categories.find((c) => c.id === id)
+const categoryRef = (category) => (category ? { id: category.id, name: category.name } : null)
 const authorsByIds = (ids) => ids.map((id) => authors.find((a) => a.id === id))
 
 // access_policy (قرارداد ۱.۴): public، registered، subscription، restricted، confidential
@@ -81,7 +90,7 @@ function build(index) {
     publication_year: year + round,
     calendar,
     language,
-    categories: categoryIds.map(catById),
+    categories: categoryIds.map(catById).map(categoryRef).filter(Boolean),
     tag_ids: tagIds,
     keywords: 'کلیدواژه، نمونه',
     description: 'خلاصه‌ای از محتوای این منبع. این متن ساختگی است.',
