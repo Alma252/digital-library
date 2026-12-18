@@ -10,6 +10,7 @@ from .grant_views import GrantViewSet, grant_detail_not_allowed
 from .activity_views import ActivityLogViewSet
 from .extraction_views import request_extraction
 from .purge_views import ResourcePurgeView
+from .cover_views import ResourceCoverView
 from .panel_views import PanelResourceList
 from .taxonomy_views import CategoryPanelViewSet, TagLookupViewSet, TagPanelViewSet
 from .delivery_views import ResourceDownloadView, ResourcePreviewView, ResourceReadView
@@ -37,6 +38,7 @@ urlpatterns = [
     path("resources/bulk/template/", bulk_template, name="resource-bulk-template"),
     path("resources/suggest/", resource_suggest, name="resource-suggest"),
 ] + router.urls + [
+    path("resources/<uuid:resource_id>/cover/", ResourceCoverView.as_view(), name="resource-cover"),
     path("panel/resources/", PanelResourceList.as_view(), name="panel-resource-list"),
     path(
         "grants/<int:pk>/",

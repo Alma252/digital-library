@@ -26,7 +26,7 @@ describe('mock: فهرست منابع (مطابق قرارداد)', () => {
     expect(data.next).toContain('page=2')
     expect(data.results).toHaveLength(10)
     expect(Object.keys(data.results[0]).sort()).toEqual(
-      ['access_policy', 'access_status', 'authors', 'calendar', 'categories', 'file_type', 'id', 'language', 'publication_year', 'status', 'tags', 'title'].sort(),
+      ['access_policy', 'access_status', 'authors', 'calendar', 'categories', 'cover_image', 'file_type', 'id', 'language', 'publication_year', 'status', 'tags', 'title'].sort(),
     )
   })
 

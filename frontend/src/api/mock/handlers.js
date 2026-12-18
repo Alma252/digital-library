@@ -215,6 +215,7 @@ function toListItem(resource, user) {
   return {
     id: resource.id,
     title: resource.title,
+    cover_image: resource.cover_image ?? null,
     authors: resource.authors,
     publication_year: resource.publication_year,
     calendar: resource.calendar,
@@ -233,6 +234,7 @@ function toDetail(resource, user) {
   const { file_type: _fileType, created_by: _creator, tag_ids: _tagIds, files, ...rest } = resource
   return {
     ...rest,
+    cover_image: resource.cover_image ?? null,
     can_manage: canManageResource(user, resource),
     tags: tagsFor(resource),
     access_status: statusFromPermissions(permissions),
@@ -783,6 +785,35 @@ export async function updateResource(id, payload = {}) {
   touchResource(resource)
   return resourceWriteResponse(resource, user)
 }
+const resourceCovers = new Map()
+
+export async function getResourceCover(id) {
+  await delay(100)
+  const resource = findActiveResource(id)
+  if (!canSee(resource, currentUser()) || !resourceCovers.has(id)) {
+    throw apiError(404, { code: 'not_found', message: 'تصویر جلد پیدا نشد.' })
+  }
+  return resourceCovers.get(id)
+}
+
+export async function uploadResourceCover(id, file) {
+  await delay()
+  const user = currentUser()
+  requireStaff(user)
+  const resource = findActiveResource(id)
+  requireManageable(user, resource)
+  if (!file?.size || !/\.(?:jpe?g|png|webp)$/i.test(file.name)) {
+    throw validationError({ cover: ['تصویر جلد باید JPG، PNG یا WebP باشد.'] })
+  }
+  if (file.size > 5 * 1024 * 1024) {
+    throw apiError(413, { code: 'file_too_large', message: 'حجم تصویر جلد باید حداکثر ۵ مگابایت باشد.' })
+  }
+  touchResource(resource)
+  resourceCovers.set(id, file)
+  resource.cover_image = `/api/resources/${id}/cover/?v=${encodeURIComponent(resource.updated_at)}`
+  return { cover_image: resource.cover_image, updated_at: resource.updated_at }
+}
+
 let nextFileVersionId = resources.length + 1
 
 export async function uploadResourceFile(id, file) {

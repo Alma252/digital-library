@@ -39,6 +39,18 @@ export const updateResource = (id, payload) =>
 export const listSimilarResources = (params) =>
   USE_MOCK ? mock.listSimilarResources(params) : data(client.get('/resources/similar/', { params }))
 
+export const getResourceCover = (id, signal) =>
+  USE_MOCK ? mock.getResourceCover(id) : data(client.get(`/resources/${id}/cover/`, {
+    responseType: 'blob', signal,
+  }))
+
+export function uploadResourceCover(id, file) {
+  if (USE_MOCK) return mock.uploadResourceCover(id, file)
+  const body = new FormData()
+  body.append('cover', file)
+  return data(client.put(`/resources/${id}/cover/`, body))
+}
+
 export const uploadResourceFile = (id, file) => {
   if (USE_MOCK) return mock.uploadResourceFile(id, file)
   const body = new FormData()

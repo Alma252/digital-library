@@ -1,16 +1,9 @@
 import { Fragment } from 'react'
 import { Link, useLocation } from 'react-router-dom'
+import ResourceCover from './ResourceCover.jsx'
 import { faNumber } from '../utils/format.js'
 import { ACCESS_LABELS, CALENDAR_LABELS, FILE_TYPE_LABELS, LANGUAGE_LABELS, STATUS_LABELS, label } from '../utils/labels.js'
 import './resource-list.css'
-
-const COVER_COUNT = 6
-
-function coverIndex(title) {
-  let hash = 0
-  for (const char of String(title ?? '')) hash = (hash * 31 + char.codePointAt(0)) >>> 0
-  return hash % COVER_COUNT
-}
 
 function CalendarIcon() {
   return (
@@ -46,21 +39,6 @@ function DownloadIcon() {
   )
 }
 
-function BookCover({ title, image }) {
-  if (image) {
-    return <img className="resource-card__cover" src={image} alt="" loading="lazy" />
-  }
-  const initial = Array.from(String(title ?? '').trim())[0] ?? 'ک'
-  return (
-    <span
-      className={`resource-card__cover resource-card__cover--${coverIndex(title) + 1}`}
-      aria-hidden="true"
-    >
-      <span className="resource-card__cover-letter">{initial}</span>
-    </span>
-  )
-}
-
 export default function ResourceCard({ resource }) {
   const location = useLocation()
   const {
@@ -80,7 +58,7 @@ export default function ResourceCard({ resource }) {
 
   return (
     <li className="resource-card">
-      <BookCover title={title} image={coverImage} />
+      <ResourceCover id={id} title={title} image={coverImage} />
       <div className="resource-card__body">
         <h2 className="resource-card__title" dir="auto">
           <Link to={`/resources/${id}`} state={{ listSearch: location.search }}>
