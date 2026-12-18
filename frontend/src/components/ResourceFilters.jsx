@@ -105,6 +105,10 @@ export default function ResourceFilters({
   const [suggestLoading, setSuggestLoading] = useState(false)
   const searchRef = useRef(null)
   const searchBoxRef = useRef(null)
+  const categoryButtonRef = useRef(null)
+  const categoryRef = useRef(null)
+  const [categoryOpen, setCategoryOpen] = useState(false)
+  const [categorySearch, setCategorySearch] = useState('')
 
   // وقتی URL عوض شد (دکمه برگشت مرورگر، پاک‌کردن فیلترها)، کادر جست‌وجو هم هماهنگ شود
   if (values.search !== syncedSearch) {
@@ -176,6 +180,43 @@ export default function ResourceFilters({
     document.addEventListener('mousedown', handlePointerDown)
     return () => document.removeEventListener('mousedown', handlePointerDown)
   }, [suggestOpen, suggestLoading])
+
+  // بستن منوی دسته‌بندی با کلیک بیرون، Esc و خروج فوکوس از پنل
+  useEffect(() => {
+    if (!categoryOpen) return undefined
+    const node = categoryRef.current
+    function handlePointerDown(event) {
+      if (node && !node.contains(event.target)) {
+        setCategoryOpen(false)
+        setCategorySearch('')
+      }
+    }
+    function handleKeyDown(event) {
+      if (event.key === 'Escape') {
+        setCategoryOpen(false)
+        setCategorySearch('')
+        categoryButtonRef.current?.focus()
+      }
+    }
+    function handleFocusOut(event) {
+      if (node && !node.contains(event.relatedTarget)) {
+        setCategoryOpen(false)
+        setCategorySearch('')
+      }
+    }
+    document.addEventListener('mousedown', handlePointerDown)
+    document.addEventListener('keydown', handleKeyDown)
+    node?.addEventListener('focusout', handleFocusOut)
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown)
+      document.removeEventListener('keydown', handleKeyDown)
+      node?.removeEventListener('focusout', handleFocusOut)
+    }
+  }, [categoryOpen])
+
+  const visibleCategories = categorySearch.trim()
+    ? categories.filter((category) => category.name.includes(categorySearch.trim()))
+    : categories
 
   const relatedOptions = suggestions?.related ?? []
   const correctionOptions = suggestions?.corrections ?? []
@@ -260,36 +301,81 @@ export default function ResourceFilters({
     : 'جست‌وجو در عنوان، نویسنده، ناشر، کلیدواژه و توضیحات'
 
   const categoryFilter = (
-    <details className="multi-filter">
-      <summary className="field__input multi-filter__summary">
+    <div className="multi-filter" ref={categoryRef}>
+      <button
+        type="button"
+        ref={categoryButtonRef}
+        className="field__input multi-filter__summary"
+        aria-expanded={categoryOpen}
+        aria-controls="category-filter-panel"
+        onClick={() => setCategoryOpen((current) => !current)}
+      >
         دسته‌بندی
         {selectedCategories.length > 0 && (
-          <span className="multi-filter__count"> ({faNumber(selectedCategories.length)} انتخاب)</span>
+          <span className="multi-filter__badge">{faNumber(selectedCategories.length)}</span>
         )}
-      </summary>
-      <fieldset className="multi-filter__options">
-        <legend className="visually-hidden">دسته‌بندی (می‌توانید چند مورد انتخاب کنید)</legend>
-        {categories.map((category) => {
-          const id = String(category.id)
-          const checked = selectedCategories.includes(id)
-          return (
-            <label key={id} className="multi-filter__option">
-              <input
-                type="checkbox"
-                checked={checked}
-                onChange={() =>
-                  onChange({
-                    category: checked ? selectedCategories.filter((value) => value !== id) : [...selectedCategories, id],
-                    page: '',
-                  })
-                }
-              />
-              {category.name}
-            </label>
-          )
-        })}
-      </fieldset>
-    </details>
+        <span className="multi-filter__chevron" aria-hidden="true">
+          ▾
+        </span>
+      </button>
+      {categoryOpen && (
+        <div
+          id="category-filter-panel"
+          className="multi-filter__panel"
+          role="group"
+          aria-label="دسته‌بندی"
+        >
+          {categories.length > 8 && (
+            <input
+              type="search"
+              className="field__input multi-filter__search"
+              placeholder="جست‌وجوی دسته"
+              value={categorySearch}
+              onChange={(event) => setCategorySearch(event.target.value)}
+              aria-label="جست‌وجوی دسته"
+            />
+          )}
+          <div className="multi-filter__options">
+            {visibleCategories.map((category) => {
+              const id = String(category.id)
+              const checked = selectedCategories.includes(id)
+              return (
+                <label
+                  key={id}
+                  className={checked ? 'multi-filter__option multi-filter__option--selected' : 'multi-filter__option'}
+                >
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() =>
+                      onChange({
+                        category: checked ? selectedCategories.filter((value) => value !== id) : [...selectedCategories, id],
+                        page: '',
+                      })
+                    }
+                  />
+                  {category.name}
+                </label>
+              )
+            })}
+          </div>
+          <div className="multi-filter__panel-footer">
+            {selectedCategories.length > 0 && (
+              <button
+                type="button"
+                className="link-button"
+                onClick={() => onChange({ category: [], page: '' })}
+              >
+                پاک کردن
+              </button>
+            )}
+            <button type="button" className="link-button" onClick={() => setCategoryOpen(false)}>
+              بستن
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
   )
 
   const languageFilter = (

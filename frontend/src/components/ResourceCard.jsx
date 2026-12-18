@@ -39,7 +39,7 @@ function DownloadIcon() {
   )
 }
 
-export default function ResourceCard({ resource, view = 'grid' }) {
+export default function ResourceCard({ resource, view = 'grid', index = 0 }) {
   const location = useLocation()
   const {
     id,
@@ -57,7 +57,10 @@ export default function ResourceCard({ resource, view = 'grid' }) {
   } = resource
 
   return (
-    <li className={view === 'list' ? 'resource-card resource-card--list' : 'resource-card'}>
+    <li
+      className={view === 'list' ? 'resource-card resource-card--list' : 'resource-card'}
+      style={{ '--i': index }}
+    >
       <ResourceCover id={id} title={title} image={coverImage} />
       <div className="resource-card__body">
         <h2 className="resource-card__title" dir="auto">

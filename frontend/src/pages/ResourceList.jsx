@@ -203,8 +203,8 @@ export default function ResourceList() {
     content = (
       <>
         <ul className={view === 'list' ? 'resource-grid resource-grid--list' : 'resource-grid'}>
-          {data.results.map((resource) => (
-            <ResourceCard key={resource.id} resource={resource} view={view} />
+          {data.results.map((resource, index) => (
+            <ResourceCard key={resource.id} resource={resource} view={view} index={Math.min(index, 10)} />
           ))}
         </ul>
         <Pagination page={data.page} totalPages={data.total_pages} onChange={goToPage} />

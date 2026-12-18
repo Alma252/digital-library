@@ -226,3 +226,11 @@ main:focus {
 [data-theme="dark"] .header {
   background: rgb(30 29 36 / 88%);
 }
+
+.header--scrolled {
+  box-shadow: var(--shadow-2);
+}
+
+.header--scrolled .header__inner {
+  min-height: calc(var(--header-h) - 8px);
+}
