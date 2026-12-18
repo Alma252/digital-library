@@ -2,6 +2,7 @@ import { Link, Outlet, useLocation } from 'react-router-dom'
 import { useAuth } from '../context/useAuth.js'
 import useTheme from '../hooks/useTheme.js'
 import { canManage, roleLabel } from '../utils/roles.js'
+import TopicMenu from './TopicMenu.jsx'
 import Hero from './Hero.jsx'
 import './layout.css'
 
@@ -55,6 +56,7 @@ export default function Layout() {
       </a>
       <header className="header">
         <div className="header__inner">
+          <TopicMenu />
           <Link to="/" className="brand">
             <span className="brand__mark">
               <BookLogo />
