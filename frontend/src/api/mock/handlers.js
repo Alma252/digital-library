@@ -1,7 +1,7 @@
 import { normalizeFa } from '../../utils/normalizeFa.js'
 import { getAccessToken } from '../tokens.js'
 import { COMMON_PASSWORDS } from './common-passwords.js'
-import { activityLog, authors, categories, grants, groups, librarianScopes, plans, resources, subscriptions, tags, users } from './data.js'
+import { activityLog, authors, categories, grants, groups, librarianScopes, plans, resources, subscriptions, tags, usageEvents, users } from './data.js'
 import { buildEpubBlob, buildPdfBlob } from './sampleFiles.js'
 
 // ───────── ابزارها ─────────
@@ -1859,4 +1859,197 @@ export async function deletePanelTag(id) {
     if (resource.tag_ids) resource.tag_ids = resource.tag_ids.filter((tagId) => tagId !== tag.id)
   }
   tags.splice(tags.indexOf(tag), 1)
+}
+
+// ───────── گزارش‌ها (بخش ۶ قرارداد ۲.۱) ─────────
+
+const REPORT_DEFAULT_DAYS = 30
+const REPORT_MAX_DAYS = 366
+const REPORT_LIMIT_DEFAULT = 10
+const REPORT_LIMIT_MAX = 50
+const REPORT_BAD_TIME = 'مقدار باید تاریخ (مثل 2026-12-09) یا زمان ISO (مثل 2026-12-09T10:30:00Z) باشد.'
+
+// متن تعریف‌ها همان متن فارسی سرور است؛ فرانت آن را کنار شاخص نشان می‌دهد.
+const REPORT_DEFINITIONS = {
+  page_views: 'تعداد دفعاتی که صفحه‌ی یک منبع با موفقیت بارگذاری شده است. این عدد به دریافت فایل ربطی ندارد.',
+  reads: 'تعداد مطالعه‌های آنلاین موفق (فایل واقعاً تحویل داده شده است).',
+  downloads: 'تعداد دانلودهای موفق؛ فقط وقتی فایل واقعاً تحویل داده شده. دیدن صفحه‌ی منبع دانلود حساب نمی‌شود.',
+  failed_reads: 'درخواست‌هایی که مجوز داشتند ولی فایل خوانده نشد (مثلاً فایل روی سرور نبود).',
+  failed_downloads: 'درخواست‌هایی که مجوز داشتند ولی فایل خوانده نشد (مثلاً فایل روی سرور نبود).',
+  active_users: 'تعداد کاربران واردشده‌ای که در بازه دست‌کم یک مشاهده، مطالعه یا دانلود موفق داشته‌اند.',
+}
+
+const REPORT_METRIC_DEFINITIONS = {
+  page_view: 'page_views',
+  read: 'reads',
+  download: 'downloads',
+}
+
+const reportIso = (ms) => `${new Date(ms).toISOString().slice(0, 19)}Z`
+
+// مثل _parse_bound بک‌اند: تاریخ بدون ساعت برای «تا» تا پایان همان روز UTC است.
+function parseReportBound(raw, key, isEnd) {
+  const text = String(raw ?? '').trim()
+  const fail = () => {
+    throw validationError({ [key]: [REPORT_BAD_TIME] })
+  }
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) {
+    const start = Date.parse(`${text}T00:00:00.000Z`)
+    if (Number.isNaN(start) || new Date(start).toISOString().slice(0, 10) !== text) fail()
+    return isEnd
+      ? { value: start + 24 * 60 * 60 * 1000, exclusive: true }
+      : { value: start, exclusive: false }
+  }
+  if (!/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/.test(text)) fail()
+  let normalized = text.replace(' ', 'T')
+  // زمان بدون منطقه‌ی زمانی UTC حساب می‌شود.
+  if (!/(Z|[+-]\d{2}:?\d{2})$/i.test(normalized)) normalized += 'Z'
+  const value = Date.parse(normalized)
+  if (Number.isNaN(value)) fail()
+  return { value, exclusive: false }
+}
+
+// کلید خطا: to اگر آمده باشد، وگرنه from؛ مثل resolve_range بک‌اند.
+function resolveReportRange(params = {}) {
+  const rawFrom = String(params.from ?? '').trim()
+  const rawTo = String(params.to ?? '').trim()
+  const key = rawTo ? 'to' : 'from'
+  let upper
+  let exclusive
+  if (rawTo) {
+    const parsed = parseReportBound(rawTo, 'to', true)
+    upper = parsed.value
+    exclusive = parsed.exclusive
+  } else {
+    upper = Date.now()
+    exclusive = false
+  }
+  const lower = rawFrom
+    ? parseReportBound(rawFrom, 'from', false).value
+    : upper - REPORT_DEFAULT_DAYS * 24 * 60 * 60 * 1000
+
+  if (lower > upper || (exclusive && lower >= upper)) {
+    throw validationError({ [key]: ['پایان بازه نباید قبل از شروع آن باشد.'] })
+  }
+  if (upper - lower > REPORT_MAX_DAYS * 24 * 60 * 60 * 1000) {
+    throw validationError({ [key]: [`بازه نباید بیشتر از ${REPORT_MAX_DAYS} روز باشد.`] })
+  }
+  const shownUpper = exclusive ? upper - 1000 : upper
+  return { lower, upper, exclusive, shown: { from: reportIso(lower), to: reportIso(shownUpper) } }
+}
+
+function reportInRange(iso, range) {
+  const time = Date.parse(iso)
+  if (time < range.lower) return false
+  return range.exclusive ? time < range.upper : time <= range.upper
+}
+
+// GET /reports/overview/ ← فقط مدیر؛ منابع و کاربران وضعیت همین لحظه‌اند.
+export async function reportOverview(params = {}) {
+  await delay()
+  requireAdmin(currentUser())
+  const range = resolveReportRange(params)
+  const now = Date.now()
+
+  const live = resources.filter((resource) => !resource.is_deleted)
+  const byStatus = { draft: 0, published: 0, archived: 0 }
+  for (const resource of live) byStatus[resource.status] = (byStatus[resource.status] || 0) + 1
+
+  const byRole = {
+    admin: users.filter((user) => user.role === 'admin' || user.is_superuser).length,
+    librarian: users.filter((user) => user.role === 'librarian' && !user.is_superuser).length,
+    user: users.filter((user) => user.role === 'user' && !user.is_superuser).length,
+  }
+
+  const usage = {
+    page_views: 0,
+    reads: 0,
+    downloads: 0,
+    failed_reads: 0,
+    failed_downloads: 0,
+    active_users: 0,
+  }
+  const activeUsers = new Set()
+  for (const event of usageEvents) {
+    if (!reportInRange(event.created_at, range)) continue
+    if (event.kind === 'page_view' && event.success) usage.page_views += 1
+    if (event.kind === 'read') {
+      if (event.success) usage.reads += 1
+      else usage.failed_reads += 1
+    }
+    if (event.kind === 'download') {
+      if (event.success) usage.downloads += 1
+      else usage.failed_downloads += 1
+    }
+    if (event.success && event.user_id != null) activeUsers.add(event.user_id)
+  }
+  usage.active_users = activeUsers.size
+
+  return {
+    range: range.shown,
+    resources: {
+      total: live.length,
+      by_status: byStatus,
+      created_in_range: live.filter((resource) => reportInRange(resource.created_at, range)).length,
+    },
+    users: {
+      total: users.length,
+      active: users.filter((user) => user.is_active).length,
+      by_role: byRole,
+    },
+    subscriptions: {
+      active_now: subscriptions.filter(
+        (sub) => sub.status === 'active' && Date.parse(sub.start_date) <= now && Date.parse(sub.end_date) > now,
+      ).length,
+    },
+    usage,
+    definitions: { ...REPORT_DEFINITIONS },
+  }
+}
+
+function reportLimit(raw) {
+  const text = String(raw ?? '').trim()
+  if (!text) return REPORT_LIMIT_DEFAULT
+  if (!/^[0-9]+$/.test(text) || Number(text) < 1) {
+    throw validationError({ limit: ['مقدار limit باید عدد صحیح مثبت باشد.'] })
+  }
+  return Math.min(Number(text), REPORT_LIMIT_MAX)
+}
+
+// GET /reports/top-resources/ ← فقط مدیر؛ فقط رویدادهای موفق و منابع حذف‌نشده.
+export async function reportTopResources(params = {}) {
+  await delay()
+  requireAdmin(currentUser())
+  const metric = String(params.metric ?? '').trim()
+  if (!Object.hasOwn(REPORT_METRIC_DEFINITIONS, metric)) {
+    throw validationError({ metric: ['metric الزامی است و باید page_view، read یا download باشد.'] })
+  }
+  const limit = reportLimit(params.limit)
+  const range = resolveReportRange(params)
+  const definitionKey = REPORT_METRIC_DEFINITIONS[metric]
+
+  const counts = new Map()
+  for (const event of usageEvents) {
+    if (event.kind !== metric || !event.success || !reportInRange(event.created_at, range)) continue
+    const resource = resources.find((item) => item.id === event.resource_id && !item.is_deleted)
+    if (!resource) continue
+    counts.set(resource, (counts.get(resource) || 0) + 1)
+  }
+
+  const results = [...counts.entries()]
+    .sort((a, b) => b[1] - a[1] || (a[0].id < b[0].id ? -1 : 1))
+    .slice(0, limit)
+    .map(([resource, count]) => ({
+      id: resource.id,
+      title: resource.title,
+      status: resource.status,
+      count,
+    }))
+
+  return {
+    metric,
+    range: range.shown,
+    results,
+    definitions: { [definitionKey]: REPORT_DEFINITIONS[definitionKey] },
+  }
 }
