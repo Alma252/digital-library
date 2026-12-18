@@ -8,6 +8,7 @@ import Register from "./pages/Register";
 import ResourceDetail from "./pages/ResourceDetail";
 import ResourceList from "./pages/ResourceList";
 import ResourceForm from "./pages/ResourceForm";
+import ResourceRead from "./pages/ResourceRead";
 import ChangePassword from "./pages/ChangePassword.jsx";
 import Activity from "./pages/Activity.jsx";
 import Dashboard from "./pages/Dashboard.jsx";
@@ -25,6 +26,7 @@ export default function App() {
         {/* F1: منو فقط تجربه کاربری است. محافظت این مسیر به تسک بعدی موکول شد. */}
         <Route path="resources/new" element={<ResourceForm />} />
         <Route path="resources/:id/edit" element={<ResourceForm />} />
+        <Route path="resources/:id/read" element={<ResourceRead />} />
         <Route path="resources/:id" element={<ResourceDetail />} />
         <Route path="login" element={<Login />} />
         <Route path="register" element={<Register />} />

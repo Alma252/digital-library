@@ -12,20 +12,45 @@ const ACTIONS = [
  * سه عملیات مستقل (پیش‌نمایش، مطالعه، دانلود). فقط بر اساس permissions سرور فعال می‌شوند.
  * کنترل نهایی همیشه با سرور است؛ این فقط تجربه کاربری است (RBAC-11).
  */
-export default function ResourceActions({ permissions, accessStatus, isAuthenticated, onAction }) {
+export default function ResourceActions({
+  permissions,
+  accessStatus,
+  isAuthenticated,
+  files = [],
+  selectedFileId,
+  onSelectFile,
+  onAction,
+  busyAction = null,
+}) {
   const allowedCount = ACTIONS.filter(({ key }) => permissions[key]).length
 
   return (
     <section className="actions" aria-label="عملیات">
+      {files.length > 1 && (
+        <label className="actions__file">
+          <span>فایل</span>
+          <select
+            value={selectedFileId ?? ''}
+            onChange={(event) => onSelectFile?.(event.target.value)}
+          >
+            {files.map((file) => (
+              <option key={file.id} value={file.id}>
+                {file.original_name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <ul className="actions__list">
         {ACTIONS.map(({ key, label }) => (
           <li key={key}>
-<button
-  type="button"
-  className={key === 'read' ? 'btn btn--primary' : 'btn btn--secondary'}
-  disabled={!permissions[key]}
-  onClick={() => onAction(key)}
->              {label}
+            <button
+              type="button"
+              className={key === 'read' ? 'btn btn--primary' : 'btn btn--secondary'}
+              disabled={!permissions[key] || Boolean(busyAction)}
+              onClick={() => onAction(key)}
+            >
+              {key === 'download' && busyAction === 'download' ? 'در حال دانلود…' : label}
             </button>
             {!permissions[key] && <span className="actions__reason">مجاز نیست</span>}
           </li>
