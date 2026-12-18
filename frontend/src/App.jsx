@@ -1,4 +1,5 @@
 import { Navigate, Route, Routes } from "react-router-dom";
+import { Articles, ArticlePage, ArticleEditor } from "./pages/Articles.jsx";
 import Layout from "./components/Layout";
 import DashboardLayout from "./components/DashboardLayout.jsx";
 import ProtectedRoute from "./components/ProtectedRoute.jsx";
@@ -24,6 +25,12 @@ export default function App() {
     <Routes>
       <Route element={<Layout />}>
         <Route index element={<ResourceList />} />
+        <Route path="articles" element={<Articles />} />
+        <Route path="articles/:id" element={<ArticlePage />} />
+        <Route element={<ProtectedRoute roles={["admin"]} />}>
+          <Route path="articles/new" element={<ArticleEditor />} />
+          <Route path="articles/:id/edit" element={<ArticleEditor />} />
+        </Route>
         {/* F1: منو فقط تجربه کاربری است. محافظت این مسیر به تسک بعدی موکول شد. */}
         <Route path="resources/new" element={<ResourceForm />} />
         <Route path="resources/:id/edit" element={<ResourceForm />} />

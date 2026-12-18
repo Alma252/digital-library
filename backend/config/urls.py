@@ -22,5 +22,6 @@ urlpatterns = [
     path("api/auth/", include("users.urls")),
     path("api/users/", include("users.admin_urls")),
     path("api/resources/<uuid:resource_id>/comments/", include("discussions.urls")),
+    path("api/articles/", include("articles.urls")),
     path("api/", include("library.urls")),
 ]

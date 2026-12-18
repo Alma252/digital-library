@@ -52,6 +52,7 @@ INSTALLED_APPS = [
     "users",
     "library",
     "discussions",
+    "articles",
     "rest_framework_simplejwt.token_blacklist",
 ]
 
