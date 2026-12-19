@@ -224,9 +224,9 @@ export default function ResourceFilters({
     ...correctionOptions.map((item) => ({ ...item, kind: 'correction' })),
     ...relatedOptions.map((item) => ({ ...item, kind: 'related' })),
   ]
-  const loadedEmpty = suggestOpen && suggestions !== null && allOptions.length === 0
-  const panelVisible = suggestLoading || (suggestOpen && suggestions !== null)
-  const suggestionsVisible = suggestOpen && Boolean(suggestions)
+  const hasOptions = allOptions.length > 0
+  const panelVisible = suggestLoading || (suggestOpen && hasOptions)
+  const suggestionsVisible = suggestOpen && hasOptions
 
   function handleSearchChange(event) {
     const value = event.target.value
@@ -578,8 +578,6 @@ export default function ResourceFilters({
                   <span className="search-suggest__spinner" aria-hidden="true" />
                   در حال جست‌وجو…
                 </p>
-              ) : loadedEmpty ? (
-                <p className="search-suggest__status">پیشنهادی یافت نشد</p>
               ) : (
                 <div
                   id={SUGGEST_LISTBOX_ID}
@@ -588,40 +586,19 @@ export default function ResourceFilters({
                   className="search-suggest__listbox"
                 >
                   {correctionOptions.length > 0 && (
-                    <div
-                      className="search-suggest__group"
-                      role="group"
-                      aria-labelledby="search-suggest-corrections-title"
-                    >
-                      <p className="search-suggest__group-title" id="search-suggest-corrections-title">
-                        آیا منظورتان این بود؟
-                      </p>
-                      <ul className="search-suggest__list">
-                        {correctionOptions.map((item, index) => (
-                          <li key={`correction:${item.text}`}>
-                            <button
-                              type="button"
-                              id={`filter-search-option-${index}`}
-                              role="option"
-                              aria-selected={index === activeIndex}
-                              className="search-suggest__option"
-                              onMouseDown={(event) => event.preventDefault()}
-                              onMouseEnter={() => setActiveIndex(index)}
-                              onClick={() => applySuggestion(item.text)}
-                            >
-                              <SuggestionIcon correction />
-                              <span className="search-suggest__text">
-                                {highlightedParts(item.text, searchText)}
-                              </span>
-                              {item.source && (
-                                <span className="search-suggest__type">
-                                  {SUGGEST_TYPE_LABELS[item.source] ?? item.source}
-                                </span>
-                              )}
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
+                    <div className="search-suggest__corrections" role="group" aria-label="پیشنهاد اصلاح املا">
+                      {correctionOptions.map((item) => (
+                        <p key={item.text} className="search-suggest__correction">
+                          منظور شما «<bdi>{item.text}</bdi>» بود؟{' '}
+                          <button
+                            type="button"
+                            className="link-button search-suggest__apply"
+                            onClick={() => applySuggestion(item.text)}
+                          >
+                            جست‌وجو با «{item.text}»
+                          </button>
+                        </p>
+                      ))}
                     </div>
                   )}
 
@@ -631,14 +608,14 @@ export default function ResourceFilters({
                       role="group"
                       aria-labelledby="search-suggest-related-title"
                     >
-                      <p className="search-suggest__group-title" id="search-suggest-related-title">
+                      <p className="search-suggest__group-title" id="search-suggest-related-title" role="presentation">
                         جست‌وجوهای مرتبط
                       </p>
-                      <ul className="search-suggest__list">
+                      <ul className="search-suggest__list" role="presentation">
                         {relatedOptions.map((item, relatedIndex) => {
                           const index = correctionOptions.length + relatedIndex
                           return (
-                            <li key={`related:${item.type}:${item.text}`}>
+                            <li key={`related:${item.type}:${item.text}`} role="presentation">
                               <button
                                 type="button"
                                 id={`filter-search-option-${index}`}

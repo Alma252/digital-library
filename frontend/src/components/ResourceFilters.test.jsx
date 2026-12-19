@@ -166,22 +166,21 @@ describe('پیشنهاد عبارت (F13)', () => {
     expect(combobox()).toHaveAttribute('aria-autocomplete', 'list')
     expect(combobox()).toHaveAttribute('aria-controls', 'filter-search-listbox')
 
-    expect(screen.getByText('آیا منظورتان این بود؟')).toBeInTheDocument()
-    expect(screen.getByText('جست‌وجوهای مرتبط')).toBeInTheDocument()
+    expect(screen.getByText(/منظور شما/)).toBeInTheDocument()
+    const applyButton = screen.getByRole('button', { name: 'جست‌وجو با «تاریخ معاصر»' })
+    expect(applyButton).toBeInTheDocument()
     expect(onChange).not.toHaveBeenCalledWith(expect.objectContaining({ search: 'تاریخ معاصر' }))
 
     const options = within(listbox).getAllByRole('option')
-    expect(options).toHaveLength(4)
-    expect(within(options[0]).getByText('تاریخ معاصر')).toBeInTheDocument()
+    expect(options).toHaveLength(3)
+    expect(within(options[0]).getByText('تاریخ معاصر ایران')).toBeInTheDocument()
     expect(within(options[0]).getByText('عنوان')).toBeInTheDocument()
-    expect(within(options[1]).getByText('تاریخ معاصر ایران')).toBeInTheDocument()
-    expect(within(options[1]).getByText('عنوان')).toBeInTheDocument()
-    expect(within(options[2]).getByText('سارا محمدی')).toBeInTheDocument()
-    expect(within(options[2]).getByText('نویسنده')).toBeInTheDocument()
-    expect(within(options[3]).getByText('واژه آزمایشی')).toBeInTheDocument()
-    expect(within(options[3]).getByText('کلیدواژه')).toBeInTheDocument()
+    expect(within(options[1]).getByText('سارا محمدی')).toBeInTheDocument()
+    expect(within(options[1]).getByText('نویسنده')).toBeInTheDocument()
+    expect(within(options[2]).getByText('واژه آزمایشی')).toBeInTheDocument()
+    expect(within(options[2]).getByText('کلیدواژه')).toBeInTheDocument()
 
-    await user.click(options[0])
+    await user.click(applyButton)
     expect(combobox()).toHaveValue('تاریخ معاصر')
     expect(onChange).toHaveBeenCalledWith({ search: 'تاریخ معاصر', page: '' })
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
@@ -230,16 +229,16 @@ describe('پیشنهاد عبارت (F13)', () => {
     expect(combobox()).toHaveValue('تار')
   })
 
-  it('نتیجه‌ی خالی «پیشنهادی یافت نشد» نشان می‌دهد و ۴۲۹ و قطع شبکه فقط پیشنهادها را پنهان می‌کند', async () => {
+  it('نتیجه‌ی خالی چیزی نشان نمی‌دهد و ۴۲۹ و قطع شبکه فقط پیشنهادها را پنهان می‌کند', async () => {
     api.suggestResources.mockResolvedValue({ query: 'خالی', corrections: [], related: [] })
     const user = userEvent.setup()
     renderFilters()
 
     await user.type(combobox(), 'خالی')
     await wait(350)
-    expect(screen.getByText('پیشنهادی یافت نشد')).toBeInTheDocument()
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
-    expect(combobox()).toHaveAttribute('aria-expanded', 'true')
+    expect(combobox()).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByText(/منظور شما/)).not.toBeInTheDocument()
 
     api.suggestResources.mockRejectedValueOnce({
       response: { status: 429, data: { code: 'throttled', message: 'زیاد' } },
@@ -249,7 +248,6 @@ describe('پیشنهاد عبارت (F13)', () => {
     await wait(350)
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
-    expect(combobox()).toHaveAttribute('aria-expanded', 'false')
 
     api.suggestResources.mockRejectedValueOnce(new Error('Network Error'))
     await user.clear(combobox())
@@ -271,9 +269,7 @@ describe('پیشنهاد عبارت (F13)', () => {
     await user.type(combobox(), 'خطر')
     const listbox = await screen.findByRole('listbox')
     expect(within(listbox).getByText('<img src=x onerror=alert(1)>')).toBeInTheDocument()
-    const options = within(listbox).getAllByRole('option')
-    expect(options[0].textContent).toContain('<b>خطر</b>')
-    expect(within(options[0]).getByText('خطر', { selector: 'strong' })).toBeInTheDocument()
+    expect(screen.getByText('<b>خطر</b>')).toBeInTheDocument()
     expect(document.querySelector('.search-suggest img, .search-suggest b')).not.toBeInTheDocument()
   })
 })
