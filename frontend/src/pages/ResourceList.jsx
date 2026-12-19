@@ -103,6 +103,10 @@ export default function ResourceList() {
   const [view, setView] = useState(readStoredView)
   const listTopRef = useRef(null)
 
+  useEffect(() => {
+    if (window.location.hash === "#books") document.getElementById("books")?.scrollIntoView?.()
+  }, [searchParams])
+
   // همه‌چیز در URL نگه داشته می‌شود: دکمه برگشت، رفرش و اشتراک لینک درست کار می‌کنند.
   const page = Math.max(1, Number(searchParams.get('page')) || 1)
   const filters = {
@@ -221,8 +225,8 @@ export default function ResourceList() {
     ) : null
 
   return (
-    <section className="home-list" aria-busy={status === 'loading'}>
-      <h1>فهرست منابع</h1>
+    <section aria-busy={status === 'loading'}>
+      <h1 id="books">فهرست منابع</h1>
       <ResourceFilters
         values={filters}
         categories={categories}

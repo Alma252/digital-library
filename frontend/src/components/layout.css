@@ -234,3 +234,8 @@ main:focus {
 .header--scrolled .header__inner {
   min-height: calc(var(--header-h) - 8px);
 }
+
+@media (max-width: 760px) {
+  .header__inner { flex-wrap: wrap; padding-block: 8px; gap: 6px; }
+  .header nav { max-width: 100%; }
+}
