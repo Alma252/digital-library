@@ -38,6 +38,11 @@
   --footer-muted: #8d8fb8;
   --footer-border: rgb(255 255 255 / 10%);
 
+  --cta-bg: linear-gradient(135deg, #2f2d8a 0%, #4338b8 55%, #5b4fd6 100%);
+  --cta-text: #ffffff;
+  --cta-button-bg: #ffffff;
+  --cta-button-text: #2f2d8a;
+
   --on-cover: #ffffff;
   --cover-1: linear-gradient(135deg, #6d5bd0, #a78bfa);
   --cover-2: linear-gradient(135deg, #2f6f9f, #5db0d6);
@@ -101,6 +106,7 @@
     --accent-hover: #c2c0f5;
     --on-accent: #15141a;
     --accent-soft: #272546;
+    --footer-bg: #0f0e22;
     --cover-1: linear-gradient(135deg, #4b3f96, #7466c4);
     --cover-2: linear-gradient(135deg, #265474, #4683a0);
     --cover-3: linear-gradient(135deg, #245c48, #4a8f70);
@@ -133,12 +139,9 @@
   --accent: #a9a6f0;
   --accent-hover: #c2c0f5;
   --on-accent: #15141a;
-      --accent-soft: #272546;
-    --on-cover: #ffffff;
-    --footer-bg: #0f0e22;
-    --footer-text: #cfd0ec;
-    --footer-muted: #8d8fb8;
-    --footer-border: rgb(255 255 255 / 10%);
+  --accent-soft: #272546;
+  --on-cover: #ffffff;
+  --footer-bg: #0f0e22;
 
   --cover-1: linear-gradient(135deg, #4b3f96, #7466c4);
   --cover-2: linear-gradient(135deg, #265474, #4683a0);
