@@ -300,15 +300,24 @@ export default function ResourceFilters({
     ? 'جست‌وجو بر اساس عنوان یا نام نویسنده'
     : 'جست‌وجو در عنوان، نویسنده، ناشر، کلیدواژه و توضیحات'
 
+  function closeCategory() {
+    const element = categoryRef.current
+    if (!element) return
+    element.open = false
+    element.querySelector('summary')?.focus()
+  }
+
   const categoryFilter = (
-    <div className="multi-filter" ref={categoryRef}>
-      <button
-        type="button"
+    <details
+      className="multi-filter"
+      ref={categoryRef}
+      onToggle={(event) => setCategoryOpen(event.currentTarget.open)}
+    >
+      <summary
         ref={categoryButtonRef}
         className="field__input multi-filter__summary"
         aria-expanded={categoryOpen}
-        aria-controls="category-filter-panel"
-        onClick={() => setCategoryOpen((current) => !current)}
+        aria-controls={categoryOpen ? 'filter-category-panel' : undefined}
       >
         دسته‌بندی
         {selectedCategories.length > 0 && (
@@ -317,10 +326,10 @@ export default function ResourceFilters({
         <span className="multi-filter__chevron" aria-hidden="true">
           ▾
         </span>
-      </button>
+      </summary>
       {categoryOpen && (
         <div
-          id="category-filter-panel"
+          id="filter-category-panel"
           className="multi-filter__panel"
           role="group"
           aria-label="دسته‌بندی"
@@ -369,13 +378,13 @@ export default function ResourceFilters({
                 پاک کردن
               </button>
             )}
-            <button type="button" className="link-button" onClick={() => setCategoryOpen(false)}>
+            <button type="button" className="link-button" onClick={closeCategory}>
               بستن
             </button>
           </div>
         </div>
       )}
-    </div>
+    </details>
   )
 
   const languageFilter = (
