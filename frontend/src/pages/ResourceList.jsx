@@ -121,6 +121,7 @@ export default function ResourceList() {
   const MIN_SHELF_ITEMS = 4
   // قفسه‌ها همراه دسته‌ها شروع می‌شوند (نه بعد از رسیدن فهرست) تا همه با هم بیایند
   const shelves = useShelves(categories, !hasFilters && categoriesLoaded)
+  const shelvesPending = !hasFilters && (!categoriesLoaded || shelves.some((shelf) => shelf.status === 'loading'))
   const visibleShelves = shelves.filter(
     (shelf) => shelf.status === 'loading' || shelf.items.length >= MIN_SHELF_ITEMS,
   )
@@ -261,7 +262,7 @@ export default function ResourceList() {
             <div className="shelf-placeholder" aria-hidden="true" />
           )}
           {visibleShelves.length > 0 && (
-            <div className="shelves">
+            <div className="shelves" aria-busy={shelvesPending}>
               {visibleShelves.map((shelf) => (
                 <Shelf
                   key={shelf.key}

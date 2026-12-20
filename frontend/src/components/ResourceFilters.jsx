@@ -595,19 +595,28 @@ export default function ResourceFilters({
                   className="search-suggest__listbox"
                 >
                   {correctionOptions.length > 0 && (
-                    <div className="search-suggest__corrections" role="group" aria-label="پیشنهاد اصلاح املا">
-                      {correctionOptions.map((item) => (
-                        <p key={item.text} className="search-suggest__correction">
-                          منظور شما «<bdi>{item.text}</bdi>» بود؟{' '}
-                          <button
-                            type="button"
-                            className="link-button search-suggest__apply"
-                            onClick={() => applySuggestion(item.text)}
-                          >
-                            جست‌وجو با «{item.text}»
-                          </button>
-                        </p>
-                      ))}
+                    <div className="search-suggest__corrections" role="group" aria-label="اصلاح پیشنهادی">
+                      <ul className="search-suggest__list" role="presentation">
+                        {correctionOptions.map((item, index) => (
+                          <li key={`correction:${item.text}`} role="presentation">
+                            <button
+                              type="button"
+                              id={`filter-search-option-${index}`}
+                              role="option"
+                              aria-selected={index === activeIndex}
+                              className="search-suggest__option search-suggest__option--correction"
+                              onMouseDown={(event) => event.preventDefault()}
+                              onMouseEnter={() => setActiveIndex(index)}
+                              onClick={() => applySuggestion(item.text)}
+                            >
+                              <SuggestionIcon correction />
+                              <span className="search-suggest__text">
+                                منظور شما «<strong>{item.text}</strong>» بود؟
+                              </span>
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
                     </div>
                   )}
 
