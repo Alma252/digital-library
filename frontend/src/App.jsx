@@ -3,7 +3,8 @@ import { Articles, ArticlePage, ArticleEditor } from "./pages/Articles.jsx";
 import Layout from "./components/Layout";
 import DashboardLayout from "./components/DashboardLayout.jsx";
 import ProtectedRoute from "./components/ProtectedRoute.jsx";
-import AdminResourceList from "./pages/AdminResourceList.jsx";
+import AdminResourceList from "./pages/AdminResourceList.jsx"
+import BulkImport from "./pages/BulkImport.jsx";
 import Login from "./pages/Login";
 import Register from "./pages/Register";
 import ResourceDetail from "./pages/ResourceDetail";
@@ -58,6 +59,7 @@ export default function App() {
         <Route element={<ProtectedRoute roles={['librarian', 'admin']} />}>
           <Route path="panel" element={<Navigate to="/panel/resources" replace />} />
           <Route path="panel/resources" element={<AdminResourceList />} />
+          <Route path="panel/bulk" element={<BulkImport />} />
         </Route>
       </Route>
     </Routes>

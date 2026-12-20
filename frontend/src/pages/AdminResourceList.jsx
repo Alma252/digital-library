@@ -384,9 +384,14 @@ export default function AdminResourceList() {
     <section aria-busy={status === 'loading'}>
       <header className="panel__header">
         <h1>مدیریت منابع</h1>
-        <Link className="btn btn--primary btn--sm" to="/resources/new">
-          ثبت منبع
-        </Link>
+        <div className="panel__actions">
+          <Link className="btn btn--secondary btn--sm" to="/panel/bulk">
+            ثبت گروهی
+          </Link>
+          <Link className="btn btn--primary btn--sm" to="/resources/new">
+            ثبت منبع
+          </Link>
+        </div>
       </header>
 
       <ResourceFilters
