@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react'
 import TopicMenu from './TopicMenu.jsx'
 import Hero from './Hero.jsx'
 import Footer from './Footer.jsx'
+import BackToTop from './BackToTop.jsx'
 import './layout.css'
 
 const THEME_LABELS = { light: 'روشن', dark: 'تاریک' }
@@ -132,6 +133,7 @@ export default function Layout() {
         <Outlet />
       </main>
       <Footer />
+      <BackToTop />
     </>
   )
 }

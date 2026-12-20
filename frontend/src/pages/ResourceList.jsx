@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { listCategories } from '../api/resources.js'
 import ActiveFilters from '../components/ActiveFilters.jsx'
-import BackToTop from '../components/BackToTop.jsx'
 import Pagination from '../components/Pagination.jsx'
 import ResourceCard from '../components/ResourceCard.jsx'
 import ResourceFilters from '../components/ResourceFilters.jsx'
@@ -12,6 +10,7 @@ import StateMessage from '../components/StateMessage.jsx'
 import { useAuth } from '../context/useAuth.js'
 import useResourceList from '../hooks/useResourceList.js'
 import useShelves from '../hooks/useShelf.js'
+import useCategories from '../hooks/useCategories.js'
 import { faNumber } from '../utils/format.js'
 import { FILTER_KEYS, buildResourceParams } from '../utils/searchParams.js'
 import '../components/resource-list.css'
@@ -99,7 +98,7 @@ function ErrorState({ error, onRetry, isAuthenticated }) {
 export default function ResourceList() {
   const { isAuthenticated } = useAuth()
   const [searchParams, setSearchParams] = useSearchParams()
-  const [categories, setCategories] = useState([])
+  const { categories, loaded: categoriesLoaded } = useCategories()
   const [view, setView] = useState(readStoredView)
   const listTopRef = useRef(null)
 
@@ -119,15 +118,12 @@ export default function ResourceList() {
   const { params, errors } = buildResourceParams(searchParams)
 
   const { status, data, error, reload } = useResourceList(params)
-  // قفسه‌ها بعد از رسیدن اولین نتیجه‌ی فهرست شروع می‌شوند تا در حالت خطا درخواست اضافه نرود.
-  const shelves = useShelves(categories, !hasFilters && Boolean(data))
-
-  // دسته‌بندی‌ها فقط برای فیلتر و چیپ‌ها هستند. اگر بارگذاری نشدند، بقیه صفحه کار می‌کند.
-  useEffect(() => {
-    listCategories()
-      .then(setCategories)
-      .catch(() => setCategories([]))
-  }, [])
+  const MIN_SHELF_ITEMS = 4
+  // قفسه‌ها همراه دسته‌ها شروع می‌شوند (نه بعد از رسیدن فهرست) تا همه با هم بیایند
+  const shelves = useShelves(categories, !hasFilters && categoriesLoaded)
+  const visibleShelves = shelves.filter(
+    (shelf) => shelf.status === 'loading' || shelf.items.length >= MIN_SHELF_ITEMS,
+  )
 
   const update = useCallback(
     (changes, options) => {
@@ -226,7 +222,7 @@ export default function ResourceList() {
 
   return (
     <section aria-busy={status === 'loading'}>
-      <h1 id="books">فهرست منابع</h1>
+      <h2 className="visually-hidden">فهرست منابع</h2>
       <ResourceFilters
         values={filters}
         categories={categories}
@@ -242,7 +238,7 @@ export default function ResourceList() {
           {topCategories.length > 0 && (
             <section className="popular-categories" aria-labelledby="popular-categories-title">
               <h2 id="popular-categories-title" className="section-title">
-                دسته‌بندی‌های محبوب
+                مرور دسته‌بندی‌ها
               </h2>
               <ul className="popular-categories__row">
                 {topCategories.map((category) => (
@@ -261,9 +257,12 @@ export default function ResourceList() {
             </section>
           )}
 
-          {shelves.length > 0 && (
+          {!categoriesLoaded && (
+            <div className="shelf-placeholder" aria-hidden="true" />
+          )}
+          {visibleShelves.length > 0 && (
             <div className="shelves">
-              {shelves.map((shelf) => (
+              {visibleShelves.map((shelf) => (
                 <Shelf
                   key={shelf.key}
                   title={shelf.title}
@@ -313,7 +312,6 @@ export default function ResourceList() {
         <div className={status === 'loading' && data ? 'results results--loading' : 'results'}>{content}</div>
       </section>
 
-      <BackToTop />
     </section>
   )
 }

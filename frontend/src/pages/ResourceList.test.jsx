@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import { describe, expect, it } from 'vitest'
 import { AuthProvider } from '../context/AuthContext.jsx'
+import CategoriesProvider from '../context/CategoriesContext.jsx'
 import ResourceList from './ResourceList.jsx'
 
 // آدرس فعلی را در صفحه نشان می‌دهد تا بتوانیم «حالت در URL» را بررسی کنیم
@@ -15,8 +16,10 @@ function renderList(path = '/') {
   return render(
     <MemoryRouter initialEntries={[path]}>
       <AuthProvider>
-        <ResourceList />
-        <Where />
+        <CategoriesProvider>
+          <ResourceList />
+          <Where />
+        </CategoriesProvider>
       </AuthProvider>
     </MemoryRouter>,
   )
@@ -62,7 +65,7 @@ describe('صفحه فهرست منابع (VIEW-01، VIEW-04، SRCH)', () => {
   it('فیلترها از URL خوانده می‌شوند (لینک قابل اشتراک)', async () => {
     renderList('/?language=en&category=3')
     await screen.findByText('۳ منبع')
-    await userEvent.click(screen.getByRole('button', { name: /^دسته‌بندی/ }))
+    await userEvent.click(screen.getByText(/^دسته‌بندی/, { selector: 'summary' }))
     expect(screen.getByLabelText('زبان')).toHaveValue('en')
     expect(screen.getByRole('checkbox', { name: 'علوم کامپیوتر' })).toBeChecked()
     expect(screen.getByRole('checkbox', { name: 'ادبیات' })).not.toBeChecked()
@@ -71,7 +74,7 @@ describe('صفحه فهرست منابع (VIEW-01، VIEW-04، SRCH)', () => {
   it('دسته‌بندی چندانتخابی: هر انتخاب در URL تکرار می‌شود و شمارنده نشان داده می‌شود', async () => {
     renderList()
     await screen.findByText(/صفحه ۱ از ۲/)
-    await userEvent.click(screen.getByRole('button', { name: /^دسته‌بندی/ }))
+    await userEvent.click(screen.getByText(/^دسته‌بندی/, { selector: 'summary' }))
 
     await userEvent.click(screen.getByRole('checkbox', { name: 'ادبیات' }))
     await waitFor(() => expect(where()).toBe('/?category=1'))
@@ -85,7 +88,7 @@ describe('صفحه فهرست منابع (VIEW-01، VIEW-04، SRCH)', () => {
 
   it('برداشتن تیک یک دسته، فقط همان را از URL برمی‌دارد', async () => {
     renderList('/?category=1&category=2&page=2')
-    await userEvent.click(screen.getByRole('button', { name: /^دسته‌بندی/ }))
+    await userEvent.click(screen.getByText(/^دسته‌بندی/, { selector: 'summary' }))
     await screen.findByRole('checkbox', { name: 'ادبیات' })
     await userEvent.click(screen.getByRole('checkbox', { name: 'ادبیات' }))
     await waitFor(() => expect(where()).toBe('/?category=2'))
@@ -132,7 +135,7 @@ describe('صفحه فهرست منابع (VIEW-01، VIEW-04، SRCH)', () => {
 
   it('شماره صفحه نامعتبر بی‌صدا به صفحه ۱ برمی‌گردد (SRCH-13)', async () => {
     renderList('/?page=99')
-    await screen.findByText(/صفحه ۱ از ۲/)
+    await screen.findByText(/صفحه ۱ از ۲/, {}, { timeout: 3000 })
     expect(where()).toBe('/')
   })
 

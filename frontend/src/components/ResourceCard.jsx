@@ -59,7 +59,7 @@ export default function ResourceCard({ resource, view = 'grid', index = 0 }) {
   return (
     <li
       className={view === 'list' ? 'resource-card resource-card--list' : 'resource-card'}
-      style={{ '--i': index }}
+      style={{ '--i': Math.min(index, 10) }}
     >
       <ResourceCover id={id} title={title} image={coverImage} />
       <div className="resource-card__body">

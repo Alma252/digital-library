@@ -12,7 +12,7 @@ function shelfItems(data) {
  * خطای یک قفسه فقط همان قفسه را پنهان می‌کند و به بقیه کاری ندارد.
  */
 export default function useShelves(categories = [], enabled = true) {
-  const topCategories = categories.filter((category) => category.parent == null).slice(0, 3)
+  const topCategories = categories.filter((category) => category.parent == null).slice(0, 2)
   const topKey = topCategories.map((category) => `${category.id}:${category.name}`).join('|')
   const [latest, setLatest] = useState({ status: enabled ? 'loading' : 'idle', items: [] })
   const [categoryShelves, setCategoryShelves] = useState([])
