@@ -190,4 +190,56 @@ describe('پنل مدیریت منابع (F4)', () => {
     expect(screen.getByRole('link', { name: 'شعر و جامعه در قرن بیستم' })).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'مبانی مهندسی نرم‌افزار' })).not.toBeInTheDocument()
   })
+
+  it('مدیر فهرست حذف‌شده‌ها را می‌بیند و با تأیید عنوان حذف دائمی می‌کند', async () => {
+    const { resources } = await import('../api/mock/data.js')
+    const row = {
+      ...resources[0],
+      id: 'deleted-test-resource',
+      title: 'منبع حذف آزمون',
+      is_deleted: true,
+      deleted_at: '2026-12-12T16:10:00Z',
+      files: [],
+    }
+    resources.push(row)
+
+    try {
+      await loginAs('admin', 'admin1234')
+      renderPanel()
+      await screen.findByRole('table')
+
+      await userEvent.click(screen.getByRole('button', { name: 'حذف‌شده‌ها' }))
+      expect(await screen.findByText('منبع حذف آزمون')).toBeInTheDocument()
+      await waitFor(() => expect(where()).toBe('/panel/resources?deleted=true'))
+      expect(screen.queryByRole('link', { name: 'منبع حذف آزمون' })).not.toBeInTheDocument()
+
+      await userEvent.click(screen.getByRole('button', { name: 'حذف دائمی «منبع حذف آزمون»' }))
+      expect(screen.getByRole('heading', { name: 'تأیید حذف دائمی' })).toBeInTheDocument()
+      const submit = screen.getByRole('button', { name: 'حذف دائمی' })
+      expect(submit).toBeDisabled()
+
+      const input = screen.getByLabelText('عنوان منبع')
+      await userEvent.type(input, 'عنوان اشتباه')
+      expect(submit).toBeDisabled()
+      await userEvent.clear(input)
+      await userEvent.type(input, 'منبع حذف آزمون')
+      expect(submit).toBeEnabled()
+      await userEvent.click(submit)
+
+      expect(await screen.findByText('منبع برای همیشه حذف شد.')).toBeInTheDocument()
+      expect(resources.some((item) => item.id === row.id)).toBe(false)
+      await waitFor(() => expect(screen.queryByText('منبع حذف آزمون')).not.toBeInTheDocument())
+    } finally {
+      const index = resources.findIndex((item) => item.id === row.id)
+      if (index !== -1) resources.splice(index, 1)
+    }
+  })
+
+  it('کتابدار تب حذف‌شده‌ها را نمی‌بیند', async () => {
+    await loginAs('librarian', 'lib12345')
+    renderPanel()
+    await screen.findByRole('heading', { name: 'مدیریت منابع' })
+    expect(screen.queryByRole('button', { name: 'حذف‌شده‌ها' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'منابع فعال' })).not.toBeInTheDocument()
+  })
 })

@@ -4,6 +4,7 @@ import {
   archiveResource,
   deleteResource,
   listPanelResources,
+  permanentlyDeleteResource,
   publishResource,
   requestExtraction,
 } from '../api/resources.js'
@@ -13,7 +14,7 @@ import StateMessage from '../components/StateMessage.jsx'
 import { useAuth } from '../context/useAuth.js'
 import useResourceList from '../hooks/useResourceList.js'
 import { parseApiError } from '../utils/errors.js'
-import { faNumber } from '../utils/format.js'
+import { faNumber, formatDateTime } from '../utils/format.js'
 import {
   ACCESS_POLICY_LABELS,
   CALENDAR_LABELS,
@@ -89,7 +90,7 @@ function ErrorState({ error, onRetry }) {
 
 function actionErrorMessage(error, action) {
   const parsed = parseApiError(error)
-  if (parsed.status === 403 && action !== 'delete') {
+  if (parsed.status === 403 && !['delete', 'purge'].includes(action)) {
     return 'این منبع در محدوده‌ی مدیریت شما نیست.'
   }
   const details = [...parsed.formErrors, ...Object.values(parsed.fieldErrors)].filter(Boolean)
@@ -104,21 +105,30 @@ export default function AdminResourceList() {
   const [notice, setNotice] = useState('')
   const [actionError, setActionError] = useState('')
   const [extracting, setExtracting] = useState(null)
+  const [purge, setPurge] = useState(null)
+  const [confirmTitle, setConfirmTitle] = useState('')
   const confirmRef = useRef(null)
+  const purgeInputRef = useRef(null)
 
   // مثل فهرست عمومی، همه‌ی حالت صفحه در URL می‌ماند تا لینک قابل اشتراک باشد.
   const page = Math.max(1, Number(searchParams.get('page')) || 1)
   const filters = Object.fromEntries(FILTER_KEYS.map((key) => [key, searchParams.get(key) || '']))
   const hasFilters = FILTER_KEYS.some((key) => filters[key])
 
+  const isAdmin = user?.role === 'admin'
+  const deletedView = isAdmin && searchParams.get('deleted') === 'true'
+
   const params = { page }
   for (const key of FILTER_KEYS) if (filters[key]) params[key] = filters[key]
+  if (deletedView) params.deleted = 'true'
 
   const { status, data, error, reload } = useResourceList(params, listPanelResources)
 
   const update = useCallback(
     (changes, options) => {
       setPending(null)
+      setPurge(null)
+      setConfirmTitle('')
       setNotice('')
       setActionError('')
       setSearchParams((previous) => {
@@ -160,10 +170,52 @@ export default function AdminResourceList() {
     if (pending) confirmRef.current?.focus()
   }, [pending])
 
+  // در تأیید حذف دائمی، فوکوس روی کادر عنوان می‌رود.
+  useEffect(() => {
+    if (purge) purgeInputRef.current?.focus()
+  }, [purge])
+
   function requestAction(resource, action) {
     setActionError('')
     setNotice('')
+    setPurge(null)
+    setConfirmTitle('')
     setPending({ id: resource.id, title: resource.title, action })
+  }
+
+  function switchView(deleted) {
+    if (deleted === deletedView) return
+    const changes = { page: '', deleted: deleted ? 'true' : '' }
+    for (const key of FILTER_KEYS) changes[key] = ''
+    update(changes)
+  }
+
+  function requestPurge(resource) {
+    setActionError('')
+    setNotice('')
+    setPending(null)
+    setConfirmTitle('')
+    setPurge({ id: resource.id, title: resource.title })
+  }
+
+  async function confirmPurge(event) {
+    event.preventDefault()
+    if (!purge || busy) return
+    if (confirmTitle.trim() !== String(purge.title).trim()) return
+
+    setBusy(true)
+    setActionError('')
+    try {
+      await permanentlyDeleteResource(purge.id, confirmTitle)
+      setNotice('منبع برای همیشه حذف شد.')
+      setPurge(null)
+      setConfirmTitle('')
+      reload()
+    } catch (error) {
+      setActionError(actionErrorMessage(error, 'purge'))
+    } finally {
+      setBusy(false)
+    }
   }
 
   async function confirmAction() {
@@ -226,6 +278,10 @@ export default function AdminResourceList() {
       >
         وضعیت انتشار یا فیلترهای دیگر را تغییر دهید.
       </StateMessage>
+    ) : deletedView ? (
+      <StateMessage title="منبع حذف‌شده‌ای وجود ندارد">
+        منابعی که حذف نرم می‌شوند اینجا می‌آیند تا برای همیشه پاک شوند.
+      </StateMessage>
     ) : (
       <StateMessage
         title="هنوز منبعی ثبت نشده است"
@@ -237,6 +293,61 @@ export default function AdminResourceList() {
       >
         اولین منبع را ثبت کنید تا در این پنل مدیریت شود.
       </StateMessage>
+    )
+  } else if (deletedView) {
+    content = (
+      <>
+        <p className="results-count" aria-live="polite">
+          {faNumber(data.count, { grouping: true })} منبع حذف‌شده
+          {data.total_pages > 1 && ` · صفحه ${faNumber(data.page)} از ${faNumber(data.total_pages)}`}
+        </p>
+        <div className={status === 'loading' ? 'results--loading' : undefined}>
+          <div className="panel-table-wrap">
+            <table className="panel-table">
+              <caption className="visually-hidden">فهرست منابع حذف‌شده برای حذف دائمی</caption>
+              <thead>
+                <tr>
+                  <th scope="col">عنوان</th>
+                  <th scope="col">نویسنده</th>
+                  <th scope="col">وضعیت</th>
+                  <th scope="col">زمان حذف</th>
+                  <th scope="col">عملیات</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.results.map((resource) => (
+                  <tr key={resource.id}>
+                    <td className="panel-table__title" dir="auto">
+                      {resource.title}
+                    </td>
+                    <td>{(resource.authors || []).map((author) => author.name).join('، ') || '—'}</td>
+                    <td>
+                      <span className={`badge badge--status badge--resource-${resource.status}`}>
+                        {label(STATUS_LABELS, resource.status)}
+                      </span>
+                    </td>
+                    <td>{resource.deleted_at ? formatDateTime(resource.deleted_at) : '—'}</td>
+                    <td>
+                      <div className="panel-row-actions">
+                        <button
+                          type="button"
+                          className="btn btn--ghost btn--sm panel-row-actions__danger"
+                          aria-label={`حذف دائمی «${resource.title}»`}
+                          onClick={() => requestPurge(resource)}
+                          disabled={busy}
+                        >
+                          حذف دائمی
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <Pagination page={data.page} totalPages={data.total_pages} onChange={goToPage} />
+      </>
     )
   } else {
     content = (
@@ -384,10 +495,33 @@ export default function AdminResourceList() {
     <section aria-busy={status === 'loading'}>
       <header className="panel__header">
         <h1>مدیریت منابع</h1>
-        <Link className="btn btn--primary btn--sm" to="/resources/new">
-          ثبت منبع
-        </Link>
+        {!deletedView && (
+          <Link className="btn btn--primary btn--sm" to="/resources/new">
+            ثبت منبع
+          </Link>
+        )}
       </header>
+
+      {isAdmin && (
+        <div className="panel-tabs" role="group" aria-label="نمای منابع">
+          <button
+            type="button"
+            className={!deletedView ? 'panel-tabs__tab panel-tabs__tab--active' : 'panel-tabs__tab'}
+            aria-pressed={!deletedView}
+            onClick={() => switchView(false)}
+          >
+            منابع فعال
+          </button>
+          <button
+            type="button"
+            className={deletedView ? 'panel-tabs__tab panel-tabs__tab--active' : 'panel-tabs__tab'}
+            aria-pressed={deletedView}
+            onClick={() => switchView(true)}
+          >
+            حذف‌شده‌ها
+          </button>
+        </div>
+      )}
 
       <ResourceFilters
         values={filters}
@@ -434,6 +568,61 @@ export default function AdminResourceList() {
               انصراف
             </button>
           </div>
+        </section>
+      )}
+
+      {purge && (
+        <section
+          className="panel-confirm"
+          role="alertdialog"
+          aria-labelledby="panel-purge-title"
+          aria-describedby="panel-purge-question"
+        >
+          <h2 id="panel-purge-title" className="panel-confirm__title">
+            تأیید حذف دائمی
+          </h2>
+          <p id="panel-purge-question">
+            «{purge.title}» برای همیشه پاک می‌شود. فایل‌ها، مجوزها و سوابق استفاده‌ی آن هم حذف می‌شوند.
+            برای تأیید، عنوان منبع را دقیق وارد کنید.
+          </p>
+          <form className="panel-confirm__form" onSubmit={confirmPurge}>
+            <div className="field">
+              <label className="field__label" htmlFor="purge-confirm-title">
+                عنوان منبع
+              </label>
+              <input
+                id="purge-confirm-title"
+                ref={purgeInputRef}
+                className="field__input"
+                type="text"
+                dir="auto"
+                autoComplete="off"
+                value={confirmTitle}
+                onChange={(event) => setConfirmTitle(event.target.value)}
+                disabled={busy}
+              />
+            </div>
+            <div className="panel-confirm__actions">
+              <button
+                type="submit"
+                className="btn btn--sm panel-confirm__danger"
+                disabled={busy || confirmTitle.trim() !== purge.title.trim()}
+              >
+                {busy ? 'در حال انجام…' : 'حذف دائمی'}
+              </button>
+              <button
+                type="button"
+                className="btn btn--ghost btn--sm"
+                onClick={() => {
+                  setPurge(null)
+                  setConfirmTitle('')
+                }}
+                disabled={busy}
+              >
+                انصراف
+              </button>
+            </div>
+          </form>
         </section>
       )}
 
