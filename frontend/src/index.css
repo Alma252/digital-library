@@ -11,6 +11,16 @@ html {
   -webkit-text-size-adjust: 100%;
 }
 
+#root {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+main {
+  flex: 1;
+}
+
 body {
   margin: 0;
   font-family: var(--font-sans);
@@ -39,12 +49,6 @@ p { text-wrap: pretty; }
   scroll-margin-top: calc(var(--header-h) + var(--space-3));
 }
 
-.container--wide > h1 {
-  margin-block: var(--space-3) var(--space-5);
-  font-size: var(--text-2xl);
-  font-weight: 800;
-}
-
 a {
   color: var(--primary);
   text-underline-offset: 3px;
@@ -54,6 +58,12 @@ a {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
   border-radius: var(--radius-sm);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -27,6 +27,43 @@ const SUGGEST_DELAY_MS = 250
 const SUGGEST_TYPE_LABELS = { title: 'عنوان', author: 'نویسنده', keyword: 'کلیدواژه' }
 const SUGGEST_LISTBOX_ID = 'filter-search-listbox'
 
+function hasSuggestQuery(text) {
+  const query = String(text ?? '').trim()
+  return query.length >= 2 && query.length <= 100 && /[\p{L}\p{N}]/u.test(query)
+}
+
+function SuggestionIcon({ correction }) {
+  if (correction) {
+    return (
+      <svg className="search-suggest__icon" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" focusable="false">
+        <path d="m4 15 1-3.5L13 3.5l3.5 3.5L8.5 15 4 15Z" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
+        <path d="m12 5 3 3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+      </svg>
+    )
+  }
+  return (
+    <svg className="search-suggest__icon" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" focusable="false">
+      <circle cx="9" cy="9" r="5.5" fill="none" stroke="currentColor" strokeWidth="1.5" />
+      <path d="m13.5 13.5 3.5 3.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
+  )
+}
+
+function highlightedParts(text, query) {
+  const source = String(text ?? '')
+  const needle = String(query ?? '').trim()
+  if (!needle) return source
+  const index = source.toLocaleLowerCase('fa').indexOf(needle.toLocaleLowerCase('fa'))
+  if (index === -1) return source
+  return (
+    <>
+      {source.slice(0, index)}
+      <strong>{source.slice(index, index + needle.length)}</strong>
+      {source.slice(index + needle.length)}
+    </>
+  )
+}
+
 function SearchIcon() {
   return (
     <svg
@@ -65,7 +102,13 @@ export default function ResourceFilters({
   const [suggestOpen, setSuggestOpen] = useState(false)
   const [activeIndex, setActiveIndex] = useState(-1)
   const [suggestTyping, setSuggestTyping] = useState(false)
+  const [suggestLoading, setSuggestLoading] = useState(false)
   const searchRef = useRef(null)
+  const searchBoxRef = useRef(null)
+  const categoryButtonRef = useRef(null)
+  const categoryRef = useRef(null)
+  const [categoryOpen, setCategoryOpen] = useState(false)
+  const [categorySearch, setCategorySearch] = useState('')
 
   // وقتی URL عوض شد (دکمه برگشت مرورگر، پاک‌کردن فیلترها)، کادر جست‌وجو هم هماهنگ شود
   if (values.search !== syncedSearch) {
@@ -75,6 +118,7 @@ export default function ResourceFilters({
     if (values.search !== searchText.trim()) {
       setSearchText(values.search)
       setSuggestTyping(false)
+      setSuggestLoading(false)
       setSuggestions(null)
       setSuggestOpen(false)
       setActiveIndex(-1)
@@ -93,29 +137,24 @@ export default function ResourceFilters({
   useEffect(() => {
     if (!suggestTyping) return undefined
     const query = searchText.trim()
-    if (query.length < 2 || query.length > 100 || !/[\p{L}\p{N}]/u.test(query)) {
-      return undefined
-    }
+    if (!hasSuggestQuery(query)) return undefined
     let cancelled = false
     const controller = new AbortController()
     const timer = setTimeout(() => {
       suggestResources({ q: query }, controller.signal)
         .then((payload) => {
           if (cancelled) return
+          setSuggestLoading(false)
           const corrections = Array.isArray(payload?.corrections) ? payload.corrections : []
           const related = Array.isArray(payload?.related) ? payload.related : []
-          if (corrections.length === 0 && related.length === 0) {
-            setSuggestions(null)
-            setSuggestOpen(false)
-          } else {
-            setSuggestions({ corrections, related })
-            setSuggestOpen(true)
-          }
+          setSuggestions({ corrections, related })
+          setSuggestOpen(true)
           setActiveIndex(-1)
         })
         // ۴۲۹ و قطع شبکه برای پیشنهاد خطای بزرگ نشان نمی‌دهد؛ فقط پیشنهادها پنهان می‌شوند.
         .catch(() => {
           if (cancelled) return
+          setSuggestLoading(false)
           setSuggestions(null)
           setSuggestOpen(false)
           setActiveIndex(-1)
@@ -128,13 +167,72 @@ export default function ResourceFilters({
     }
   }, [searchText, suggestTyping])
 
-  const suggestionsVisible = suggestOpen && Boolean(suggestions)
+  // بستن پنل با کلیک بیرون از کادر جست‌وجو
+  useEffect(() => {
+    if (!suggestOpen && !suggestLoading) return undefined
+    function handlePointerDown(event) {
+      if (searchBoxRef.current && !searchBoxRef.current.contains(event.target)) {
+        setSuggestOpen(false)
+        setSuggestLoading(false)
+        setActiveIndex(-1)
+      }
+    }
+    document.addEventListener('mousedown', handlePointerDown)
+    return () => document.removeEventListener('mousedown', handlePointerDown)
+  }, [suggestOpen, suggestLoading])
+
+  // بستن منوی دسته‌بندی با کلیک بیرون، Esc و خروج فوکوس از پنل
+  useEffect(() => {
+    if (!categoryOpen) return undefined
+    const node = categoryRef.current
+    function handlePointerDown(event) {
+      if (node && !node.contains(event.target)) {
+        setCategoryOpen(false)
+        setCategorySearch('')
+      }
+    }
+    function handleKeyDown(event) {
+      if (event.key === 'Escape') {
+        setCategoryOpen(false)
+        setCategorySearch('')
+        categoryButtonRef.current?.focus()
+      }
+    }
+    function handleFocusOut(event) {
+      if (node && !node.contains(event.relatedTarget)) {
+        setCategoryOpen(false)
+        setCategorySearch('')
+      }
+    }
+    document.addEventListener('mousedown', handlePointerDown)
+    document.addEventListener('keydown', handleKeyDown)
+    node?.addEventListener('focusout', handleFocusOut)
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown)
+      document.removeEventListener('keydown', handleKeyDown)
+      node?.removeEventListener('focusout', handleFocusOut)
+    }
+  }, [categoryOpen])
+
+  const visibleCategories = categorySearch.trim()
+    ? categories.filter((category) => category.name.includes(categorySearch.trim()))
+    : categories
+
   const relatedOptions = suggestions?.related ?? []
   const correctionOptions = suggestions?.corrections ?? []
+  const allOptions = [
+    ...correctionOptions.map((item) => ({ ...item, kind: 'correction' })),
+    ...relatedOptions.map((item) => ({ ...item, kind: 'related' })),
+  ]
+  const hasOptions = allOptions.length > 0
+  const panelVisible = suggestLoading || (suggestOpen && hasOptions)
+  const suggestionsVisible = suggestOpen && hasOptions
 
   function handleSearchChange(event) {
-    setSearchText(event.target.value)
+    const value = event.target.value
+    setSearchText(value)
     setSuggestTyping(true)
+    setSuggestLoading(hasSuggestQuery(value))
     setSuggestions(null)
     setSuggestOpen(false)
     setActiveIndex(-1)
@@ -144,6 +242,7 @@ export default function ResourceFilters({
     const next = String(text ?? '').trim()
     setSearchText(next)
     setSuggestTyping(false)
+    setSuggestLoading(false)
     setSuggestions(null)
     setSuggestOpen(false)
     setActiveIndex(-1)
@@ -153,44 +252,31 @@ export default function ResourceFilters({
 
   function handleSearchKeyDown(event) {
     if (event.key === 'Escape') {
-      if (suggestOpen) {
+      if (panelVisible) {
         event.preventDefault()
         setSuggestOpen(false)
+        setSuggestLoading(false)
         setActiveIndex(-1)
       }
       return
     }
-    if (relatedOptions.length === 0) return
+    if (allOptions.length === 0) return
     if (event.key === 'ArrowDown') {
       event.preventDefault()
-      if (!suggestOpen) {
-        setSuggestOpen(true)
-        setActiveIndex(0)
-      } else {
-        setActiveIndex((current) => (current < relatedOptions.length - 1 ? current + 1 : 0))
-      }
+      setActiveIndex((current) => (current < allOptions.length - 1 ? current + 1 : 0))
     } else if (event.key === 'ArrowUp') {
       event.preventDefault()
-      if (!suggestOpen) {
-        setSuggestOpen(true)
-        setActiveIndex(relatedOptions.length - 1)
-      } else {
-        setActiveIndex((current) => (current <= 0 ? relatedOptions.length - 1 : current - 1))
-      }
-    } else if (
-      event.key === 'Enter' &&
-      suggestionsVisible &&
-      activeIndex >= 0 &&
-      activeIndex < relatedOptions.length
-    ) {
+      setActiveIndex((current) => (current <= 0 ? allOptions.length - 1 : current - 1))
+    } else if (event.key === 'Enter' && suggestionsVisible && activeIndex >= 0 && activeIndex < allOptions.length) {
       event.preventDefault()
-      applySuggestion(relatedOptions[activeIndex].text)
+      applySuggestion(allOptions[activeIndex].text)
     }
   }
 
   function handleSubmit(event) {
     event.preventDefault()
     setSuggestTyping(false)
+    setSuggestLoading(false)
     setSuggestions(null)
     setSuggestOpen(false)
     setActiveIndex(-1)
@@ -200,6 +286,7 @@ export default function ResourceFilters({
   function handleClear() {
     setSearchText('')
     setSuggestTyping(false)
+    setSuggestLoading(false)
     setSuggestions(null)
     setSuggestOpen(false)
     setActiveIndex(-1)
@@ -213,36 +300,90 @@ export default function ResourceFilters({
     ? 'جست‌وجو بر اساس عنوان یا نام نویسنده'
     : 'جست‌وجو در عنوان، نویسنده، ناشر، کلیدواژه و توضیحات'
 
+  function closeCategory() {
+    const element = categoryRef.current
+    if (!element) return
+    element.open = false
+    element.querySelector('summary')?.focus()
+  }
+
   const categoryFilter = (
-    <details className="multi-filter">
-      <summary className="field__input multi-filter__summary">
+    <details
+      className="multi-filter"
+      ref={categoryRef}
+      onToggle={(event) => setCategoryOpen(event.currentTarget.open)}
+    >
+      <summary
+        ref={categoryButtonRef}
+        className="field__input multi-filter__summary"
+        aria-expanded={categoryOpen}
+        aria-controls={categoryOpen ? 'filter-category-panel' : undefined}
+      >
         دسته‌بندی
         {selectedCategories.length > 0 && (
-          <span className="multi-filter__count"> ({faNumber(selectedCategories.length)} انتخاب)</span>
+          <span className="multi-filter__badge">{faNumber(selectedCategories.length)}</span>
         )}
+        <span className="multi-filter__chevron" aria-hidden="true">
+          ▾
+        </span>
       </summary>
-      <fieldset className="multi-filter__options">
-        <legend className="visually-hidden">دسته‌بندی (می‌توانید چند مورد انتخاب کنید)</legend>
-        {categories.map((category) => {
-          const id = String(category.id)
-          const checked = selectedCategories.includes(id)
-          return (
-            <label key={id} className="multi-filter__option">
-              <input
-                type="checkbox"
-                checked={checked}
-                onChange={() =>
-                  onChange({
-                    category: checked ? selectedCategories.filter((value) => value !== id) : [...selectedCategories, id],
-                    page: '',
-                  })
-                }
-              />
-              {category.name}
-            </label>
-          )
-        })}
-      </fieldset>
+      {categoryOpen && (
+        <div
+          id="filter-category-panel"
+          className="multi-filter__panel"
+          role="group"
+          aria-label="دسته‌بندی"
+        >
+          {categories.length > 8 && (
+            <input
+              type="search"
+              className="field__input multi-filter__search"
+              placeholder="جست‌وجوی دسته"
+              value={categorySearch}
+              onChange={(event) => setCategorySearch(event.target.value)}
+              aria-label="جست‌وجوی دسته"
+            />
+          )}
+          <div className="multi-filter__options">
+            {visibleCategories.map((category) => {
+              const id = String(category.id)
+              const checked = selectedCategories.includes(id)
+              return (
+                <label
+                  key={id}
+                  className={checked ? 'multi-filter__option multi-filter__option--selected' : 'multi-filter__option'}
+                >
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() =>
+                      onChange({
+                        category: checked ? selectedCategories.filter((value) => value !== id) : [...selectedCategories, id],
+                        page: '',
+                      })
+                    }
+                  />
+                  {category.name}
+                </label>
+              )
+            })}
+          </div>
+          <div className="multi-filter__panel-footer">
+            {selectedCategories.length > 0 && (
+              <button
+                type="button"
+                className="link-button"
+                onClick={() => onChange({ category: [], page: '' })}
+              >
+                پاک کردن
+              </button>
+            )}
+            <button type="button" className="link-button" onClick={closeCategory}>
+              بستن
+            </button>
+          </div>
+        </div>
+      )}
     </details>
   )
 
@@ -414,7 +555,7 @@ export default function ResourceFilters({
         <label className={showStatus ? 'field__label' : 'field__label visually-hidden'} htmlFor="filter-search">
           {searchLabel}
         </label>
-        <div className="search-suggest filters__search-box">
+        <div ref={searchBoxRef} className="search-suggest filters__search-box">
           {!showStatus && <SearchIcon />}
           <input
             id="filter-search"
@@ -430,10 +571,8 @@ export default function ResourceFilters({
             autoComplete="off"
             aria-autocomplete="list"
             aria-haspopup="listbox"
-            aria-expanded={suggestionsVisible}
-            aria-controls={
-              suggestionsVisible && relatedOptions.length > 0 ? SUGGEST_LISTBOX_ID : undefined
-            }
+            aria-expanded={panelVisible}
+            aria-controls={suggestionsVisible && allOptions.length > 0 ? SUGGEST_LISTBOX_ID : undefined}
             aria-activedescendant={
               suggestionsVisible && activeIndex >= 0 ? `filter-search-option-${activeIndex}` : undefined
             }
@@ -441,50 +580,85 @@ export default function ResourceFilters({
             aria-describedby={errors.search ? 'filter-search-error' : undefined}
           />
 
-          {suggestionsVisible && (
+          {panelVisible && (
             <div className="search-suggest__panel">
-              {correctionOptions.length > 0 && (
-                <div className="search-suggest__corrections" role="group" aria-label="پیشنهاد اصلاح املا">
-                  {correctionOptions.map((item) => (
-                    <p key={item.text} className="search-suggest__correction">
-                      منظور شما «<bdi>{item.text}</bdi>» بود؟{' '}
-                      <button
-                        type="button"
-                        className="link-button search-suggest__apply"
-                        onClick={() => applySuggestion(item.text)}
-                      >
-                        جست‌وجو با «{item.text}»
-                      </button>
-                    </p>
-                  ))}
-                </div>
-              )}
-
-              {relatedOptions.length > 0 && (
-                <ul
+              {suggestLoading ? (
+                <p className="search-suggest__status" role="status">
+                  <span className="search-suggest__spinner" aria-hidden="true" />
+                  در حال جست‌وجو…
+                </p>
+              ) : (
+                <div
                   id={SUGGEST_LISTBOX_ID}
                   role="listbox"
                   aria-label="پیشنهادهای جست‌وجو"
-                  className="search-suggest__list"
+                  className="search-suggest__listbox"
                 >
-                  {relatedOptions.map((item, index) => (
-                    <li
-                      key={`${item.type}:${item.text}`}
-                      id={`filter-search-option-${index}`}
-                      role="option"
-                      aria-selected={index === activeIndex}
-                      className="search-suggest__option"
-                      onMouseDown={(event) => event.preventDefault()}
-                      onMouseEnter={() => setActiveIndex(index)}
-                      onClick={() => applySuggestion(item.text)}
+                  {correctionOptions.length > 0 && (
+                    <div className="search-suggest__corrections" role="group" aria-label="اصلاح پیشنهادی">
+                      <ul className="search-suggest__list" role="presentation">
+                        {correctionOptions.map((item, index) => (
+                          <li key={`correction:${item.text}`} role="presentation">
+                            <button
+                              type="button"
+                              id={`filter-search-option-${index}`}
+                              role="option"
+                              aria-selected={index === activeIndex}
+                              className="search-suggest__option search-suggest__option--correction"
+                              onMouseDown={(event) => event.preventDefault()}
+                              onMouseEnter={() => setActiveIndex(index)}
+                              onClick={() => applySuggestion(item.text)}
+                            >
+                              <SuggestionIcon correction />
+                              <span className="search-suggest__text">
+                                منظور شما «<strong>{item.text}</strong>» بود؟
+                              </span>
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  {relatedOptions.length > 0 && (
+                    <div
+                      className="search-suggest__group"
+                      role="group"
+                      aria-labelledby="search-suggest-related-title"
                     >
-                      <span className="search-suggest__text">{item.text}</span>
-                      <span className="search-suggest__type">
-                        {SUGGEST_TYPE_LABELS[item.type] ?? item.type}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
+                      <p className="search-suggest__group-title" id="search-suggest-related-title" role="presentation">
+                        جست‌وجوهای مرتبط
+                      </p>
+                      <ul className="search-suggest__list" role="presentation">
+                        {relatedOptions.map((item, relatedIndex) => {
+                          const index = correctionOptions.length + relatedIndex
+                          return (
+                            <li key={`related:${item.type}:${item.text}`} role="presentation">
+                              <button
+                                type="button"
+                                id={`filter-search-option-${index}`}
+                                role="option"
+                                aria-selected={index === activeIndex}
+                                className="search-suggest__option"
+                                onMouseDown={(event) => event.preventDefault()}
+                                onMouseEnter={() => setActiveIndex(index)}
+                                onClick={() => applySuggestion(item.text)}
+                              >
+                                <SuggestionIcon />
+                                <span className="search-suggest__text">
+                                  {highlightedParts(item.text, searchText)}
+                                </span>
+                                <span className="search-suggest__type">
+                                  {SUGGEST_TYPE_LABELS[item.type] ?? item.type}
+                                </span>
+                              </button>
+                            </li>
+                          )
+                        })}
+                      </ul>
+                    </div>
+                  )}
+                </div>
               )}
             </div>
           )}

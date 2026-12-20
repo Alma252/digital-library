@@ -11,8 +11,9 @@ function StateIcon({ tone }) {
   }
   return (
     <svg className="state__icon" viewBox="0 0 48 48" width="48" height="48" aria-hidden="true" focusable="false">
-      <circle cx="21" cy="21" r="12" fill="none" stroke="currentColor" strokeWidth="2.5" />
-      <path d="m30 30 8 8M16 21h10" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" />
+      <path d="M10 12h12a6 6 0 0 1 6 6v18a4 4 0 0 0-4-4H10z" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinejoin="round" />
+      <path d="M38 12H26a6 6 0 0 0-6 6v18a4 4 0 0 1 4-4h14z" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinejoin="round" />
+      <path d="M24 18v14" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
     </svg>
   )
 }

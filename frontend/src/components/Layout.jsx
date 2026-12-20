@@ -2,8 +2,11 @@ import { Link, Outlet, useLocation } from 'react-router-dom'
 import { useAuth } from '../context/useAuth.js'
 import useTheme from '../hooks/useTheme.js'
 import { canManage, roleLabel } from '../utils/roles.js'
+import { useEffect, useState } from 'react'
 import TopicMenu from './TopicMenu.jsx'
 import Hero from './Hero.jsx'
+import Footer from './Footer.jsx'
+import BackToTop from './BackToTop.jsx'
 import './layout.css'
 
 const THEME_LABELS = { light: 'روشن', dark: 'تاریک' }
@@ -47,6 +50,16 @@ export default function Layout() {
   const { theme, toggle } = useTheme()
   const { pathname } = useLocation()
   const isHome = pathname === '/'
+  const [scrolled, setScrolled] = useState(false)
+
+  useEffect(() => {
+    function updateScroll() {
+      setScrolled(window.scrollY > 8)
+    }
+    updateScroll()
+    window.addEventListener('scroll', updateScroll, { passive: true })
+    return () => window.removeEventListener('scroll', updateScroll)
+  }, [])
   const nextTheme = theme === 'dark' ? 'light' : 'dark'
 
   return (
@@ -54,7 +67,7 @@ export default function Layout() {
       <a className="skip-link" href="#main">
         پرش به محتوای اصلی
       </a>
-      <header className="header">
+      <header className={scrolled ? 'header header--scrolled' : 'header'}>
         <div className="header__inner">
           <TopicMenu />
           <Link to="/" className="brand">
@@ -119,6 +132,8 @@ export default function Layout() {
       <main className={isHome ? 'container container--wide' : 'container'} id="main" tabIndex={-1}>
         <Outlet />
       </main>
+      <Footer />
+      <BackToTop />
     </>
   )
 }

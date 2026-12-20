@@ -140,6 +140,7 @@
 }
 
 .container {
+  width: 100%;
   max-width: var(--container);
   margin: 0 auto;
   padding: var(--space-5) var(--space-4) var(--space-7);
@@ -225,6 +226,14 @@ main:focus {
 
 [data-theme="dark"] .header {
   background: rgb(30 29 36 / 88%);
+}
+
+.header--scrolled {
+  box-shadow: var(--shadow-2);
+}
+
+.header--scrolled .header__inner {
+  min-height: calc(var(--header-h) - 8px);
 }
 
 @media (max-width: 760px) {
