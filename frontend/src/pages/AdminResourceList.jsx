@@ -496,9 +496,14 @@ export default function AdminResourceList() {
       <header className="panel__header">
         <h1>مدیریت منابع</h1>
         {!deletedView && (
-          <Link className="btn btn--primary btn--sm" to="/resources/new">
-            ثبت منبع
-          </Link>
+          <div className="panel__actions">
+            <Link className="btn btn--secondary btn--sm" to="/panel/bulk">
+              ثبت گروهی
+            </Link>
+            <Link className="btn btn--primary btn--sm" to="/resources/new">
+              ثبت منبع
+            </Link>
+          </div>
         )}
       </header>
 

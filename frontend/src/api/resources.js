@@ -80,3 +80,21 @@ export const permanentlyDeleteResource = (id, confirmTitle) =>
   USE_MOCK
     ? mock.permanentlyDeleteResource(id, confirmTitle)
     : data(client.delete(`/resources/${id}/permanent/`, { data: { confirm_title: confirmTitle } }))
+
+// بخش ۴ قرارداد ۲.۱: ثبت گروهی منابع (کتابدار و مدیر)
+// قالب CSV با UTF-8 BOM — نتیجه: Blob
+export const downloadBulkTemplate = () =>
+  USE_MOCK
+    ? mock.bulkTemplate()
+    : data(client.get('/resources/bulk/template/', { responseType: 'blob' }))
+
+// فیلدهای multipart: file و allow_similar (رشته‌ی true/false)
+// نتیجه: { total, created, skipped, rejected, rows: [{ row, title, status, resource_id, errors, warnings }] }
+export const bulkImportResources = ({ file, allowSimilar = false }) => {
+  if (USE_MOCK) return mock.bulkImportResources({ file, allowSimilar })
+  const body = new FormData()
+  body.append('file', file)
+  body.append('allow_similar', allowSimilar ? 'true' : 'false')
+  // Content-Type را دستی نگذار؛ مرورگر multipart و boundary را خودش می‌سازد
+  return data(client.post('/resources/bulk/', body))
+}

@@ -13,6 +13,7 @@ export const MENU_SECTIONS = [
       { to: '/dashboard', label: 'پیشخوان', description: 'نمای کلی حساب شما', end: true, access: ANYONE },
       { to: '/', label: 'فهرست منابع', description: 'جست‌وجو و مطالعه منابع کتابخانه', end: true, access: ANYONE },
       { to: '/resources/new', label: 'ثبت منبع', description: 'افزودن منبع جدید و بارگذاری فایل', access: canManage },
+      { to: '/panel/bulk', label: 'ثبت گروهی', description: 'افزودن گروهی منابع از فایل CSV', access: canManage },
     ],
   },
   {

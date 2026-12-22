@@ -2259,3 +2259,304 @@ export async function reportTopResources(params = {}) {
     definitions: { [definitionKey]: REPORT_DEFINITIONS[definitionKey] },
   }
 }
+
+// ───────── ثبت گروهی منابع (B10، بخش ۴ قرارداد ۲.۱) ─────────
+
+export const BULK_COLUMNS = [
+  'title', 'authors', 'categories', 'tags', 'publisher', 'publication_year',
+  'calendar', 'language', 'description', 'keywords', 'isbn', 'access_policy',
+]
+const BULK_MAX_BYTES = 1024 * 1024
+const BULK_MAX_ROWS = 200
+const BULK_ACCESS_POLICIES = ['public', 'registered', 'subscription', 'restricted', 'confidential']
+const BULK_CALENDARS = ['shamsi', 'gregorian']
+
+// GET /resources/bulk/template/ ← قالب CSV با UTF-8 BOM برای مدیر و کتابدار
+export async function bulkTemplate() {
+  await delay(150)
+  requireStaff(currentUser())
+  return new Blob([`\ufeff${BULK_COLUMNS.join(',')}\r\n`], {
+    type: 'text/csv; charset=utf-8',
+  })
+}
+
+// خواننده‌ی ساده‌ی CSV: فیلدهای داخل "..." و "" تکراری را می‌فهمد؛ null یعنی ساختار خراب.
+function parseCsvRecords(text) {
+  const records = []
+  let row = []
+  let cell = ''
+  let inQuotes = false
+  let wasQuoted = false
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index]
+    if (inQuotes) {
+      if (char === '"') {
+        if (text[index + 1] === '"') {
+          cell += '"'
+          index += 1
+        } else {
+          inQuotes = false
+        }
+      } else {
+        cell += char
+      }
+    } else if (char === '"' && cell === '') {
+      inQuotes = true
+      wasQuoted = true
+    } else if (char === ',') {
+      row.push(cell)
+      cell = ''
+    } else if (char === '\n' || char === '\r') {
+      if (char === '\r' && text[index + 1] === '\n') index += 1
+      row.push(cell)
+      records.push({ cells: row, line: records.length + 1 })
+      row = []
+      cell = ''
+      wasQuoted = false
+    } else {
+      cell += char
+    }
+  }
+  if (inQuotes) return null
+  if (cell !== '' || row.length > 0 || wasQuoted) {
+    row.push(cell)
+    records.push({ cells: row, line: records.length + 1 })
+  }
+  return records
+}
+
+async function readBulkFile(file) {
+  if (!file) throw validationError({ file: ['ارسال فایل الزامی است.'] })
+  if (!/\.csv$/i.test(file.name || '')) {
+    throw apiError(415, { code: 'unsupported_file_type', message: 'فقط فایل CSV پذیرفته می‌شود.' })
+  }
+  if (file.size > BULK_MAX_BYTES) {
+    throw apiError(413, {
+      code: 'file_too_large',
+      message: 'حجم فایل CSV بیش از یک مگابایت است.',
+      max_size_bytes: BULK_MAX_BYTES,
+    })
+  }
+  const bytes = await readFileBytes(file)
+  try {
+    return decodeUtf8(bytes).replace(/^\ufeff/, '')
+  } catch {
+    throw validationError({ file: ['کدگذاری فایل باید UTF-8 باشد.'] })
+  }
+}
+
+async function readFileBytes(file) {
+  if (typeof file.arrayBuffer === 'function') return new Uint8Array(await file.arrayBuffer())
+  if (typeof FileReader !== 'undefined') {
+    return await new Promise((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(new Uint8Array(reader.result))
+      reader.onerror = () => reject(reader.error)
+      reader.readAsArrayBuffer(file)
+    })
+  }
+  // آخرین راه در محیط‌های بدون FileReader (مثل بعضی محیط‌های تست)
+  const binary = await file.text()
+  return Uint8Array.from(binary, (char) => char.codePointAt(0) & 0xff)
+}
+
+function decodeUtf8(bytes) {
+  if (typeof TextDecoder === 'function') {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+  }
+  let binary = ''
+  for (const byte of bytes) binary += String.fromCharCode(byte)
+  return decodeURIComponent(escape(binary))
+}
+
+// مثل split_names بک‌اند: نام‌ها با | جدا و خالی‌ها حذف می‌شوند.
+const splitBulkNames = (value) =>
+  String(value || '')
+    .split('|')
+    .map((name) => name.trim())
+    .filter(Boolean)
+
+const bulkDigits = (value) =>
+  String(value)
+    .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
+    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+
+function bulkNameMap(list) {
+  const map = new Map()
+  for (const item of [...list].sort((a, b) => a.id - b.id)) map.set(normalizeFa(item.name), item.id)
+  return map
+}
+
+function ensureBulkAuthor(name) {
+  const key = normalizeFa(name)
+  const existing = authors.find((author) => normalizeFa(author.name) === key)
+  if (existing) return existing
+  const created = { id: Math.max(0, ...authors.map((author) => author.id)) + 1, name }
+  authors.push(created)
+  return created
+}
+
+function bulkSimilarWarnings(fields, user) {
+  const matches = similarResources({ title: fields.title, isbn: fields.isbn || '' }, null, user)
+  return similarityFields.flatMap(([field, , , message]) => {
+    const resource_ids = matches[`${field}_matches`].map(({ id }) => id)
+    return resource_ids.length ? [{ code: `similar_${field}`, message, resource_ids }] : []
+  })
+}
+
+function parseBulkRow(user, fields, maps) {
+  const errors = {}
+  if (!fields.title) errors.title = [required]
+  else if (fields.title.length > 500) errors.title = ['حداکثر ۵۰۰ نویسه مجاز است.']
+
+  const authorNames = splitBulkNames(fields.authors)
+  if (authorNames.some((name) => name.length > 255 || !normalizeFa(name) || name.includes('\0'))) {
+    errors.authors = ['یک یا چند نام نویسنده نامعتبر است.']
+  }
+
+  const categoryNames = splitBulkNames(fields.categories)
+  const missingCategories = categoryNames.filter((name) => !maps.categories.has(normalizeFa(name)))
+  const categoryIds = categoryNames.map((name) => maps.categories.get(normalizeFa(name)))
+  if (missingCategories.length) {
+    errors.categories = missingCategories.map((name) => `نام یافت نشد: ${name}`)
+  } else if (isRestrictedLibrarian(user)) {
+    const scopeIds = scopeCategoryIds(user)
+    if (!categoryIds.every((id) => scopeIds.has(id))) {
+      errors.categories = ['دسته‌های انتخاب‌شده خارج از محدوده‌ی مجاز شما هستند.']
+    }
+  }
+
+  const tagNames = splitBulkNames(fields.tags)
+  const missingTags = tagNames.filter((name) => !maps.tags.has(normalizeFa(name)))
+  const tagIds = tagNames.map((name) => maps.tags.get(normalizeFa(name)))
+  if (missingTags.length) {
+    errors.tags = missingTags.map((name) => `نام یافت نشد: ${name}`)
+  }
+
+  const rawYear = bulkDigits(fields.publication_year.trim())
+  if (rawYear) {
+    if (!/^[0-9]+$/.test(rawYear) || Number(rawYear) < 1 || Number(rawYear) > 2200) {
+      errors.publication_year = ['سال انتشار نامعتبر است.']
+    } else if (!fields.calendar) {
+      errors.calendar = ['با وارد کردن سال انتشار، نوع تقویم الزامی است.']
+    }
+  }
+  if (fields.calendar && !BULK_CALENDARS.includes(fields.calendar)) {
+    errors.calendar = ['تقویم باید shamsi یا gregorian باشد.']
+  }
+  if (fields.access_policy && !BULK_ACCESS_POLICIES.includes(fields.access_policy)) {
+    errors.access_policy = ['مقدار access_policy نامعتبر است.']
+  }
+  if (fields.isbn.length > 20) errors.isbn = ['حداکثر ۲۰ نویسه مجاز است.']
+
+  return { errors, authorNames, categoryIds, tagIds, year: rawYear ? Number(rawYear) : null }
+}
+
+function createBulkResource(user, fields, parsed) {
+  const resource = {
+    id: crypto.randomUUID(),
+    title: fields.title,
+    authors: parsed.authorNames.map(ensureBulkAuthor),
+    publisher: fields.publisher || '',
+    publication_year: parsed.year,
+    calendar: fields.calendar || '',
+    language: fields.language || 'fa',
+    categories: parsed.categoryIds
+      .map((id) => categories.find((item) => item.id === id))
+      .filter(Boolean)
+      .map((item) => ({ id: item.id, name: item.name })),
+    tag_ids: [...new Set(parsed.tagIds)],
+    keywords: fields.keywords || '',
+    description: fields.description || '',
+    isbn: fields.isbn || '',
+    status: 'draft',
+    access_policy: fields.access_policy || 'public',
+    files: [],
+    file_type: null,
+    created_by: { id: user.id, username: user.username },
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+  }
+  resources.unshift(resource)
+  return resource
+}
+
+// POST /resources/bulk/ ← فیلد file و allow_similar (true/false، پیش‌فرض false)
+export async function bulkImportResources({ file, allowSimilar = false } = {}) {
+  await delay()
+  const user = currentUser()
+  requireStaff(user)
+  if (![true, false, 'true', 'false'].includes(allowSimilar)) {
+    throw validationError({ allow_similar: ['مقدار باید true یا false باشد.'] })
+  }
+  const allow = allowSimilar === true || allowSimilar === 'true'
+
+  const text = await readBulkFile(file)
+  const records = parseCsvRecords(text)
+  if (!records || records.length === 0) {
+    throw validationError({ file: ['ستون title الزامی است و ستون ناشناخته یا تکراری مجاز نیست.'] })
+  }
+  const header = records[0].cells.map((cell) => cell.trim())
+  const headerValid =
+    header.includes('title') &&
+    new Set(header).size === header.length &&
+    header.every((column) => BULK_COLUMNS.includes(column))
+  if (!headerValid) {
+    throw validationError({ file: ['ستون title الزامی است و ستون ناشناخته یا تکراری مجاز نیست.'] })
+  }
+
+  const dataRows = records
+    .slice(1)
+    .filter((record) => record.cells.some((cell) => cell.trim()))
+  if (dataRows.length > BULK_MAX_ROWS) {
+    throw validationError({ file: ['فایل حداکثر می‌تواند ۲۰۰ ردیف داده داشته باشد.'] })
+  }
+
+  const maps = {
+    categories: bulkNameMap(categories),
+    tags: bulkNameMap(tags),
+  }
+  const counts = { created: 0, skipped: 0, rejected: 0 }
+  const rows = []
+
+  for (const record of dataRows) {
+    const cells = record.cells.map((cell) => cell.trim())
+    const fields = Object.fromEntries(header.map((column, index) => [column, cells[index] ?? '']))
+    for (const column of BULK_COLUMNS) fields[column] ??= ''
+    let resourceId = null
+    let errors = null
+    let warnings = []
+    let status
+
+    if (record.cells.length !== header.length) {
+      errors = { non_field_errors: ['تعداد ستون‌های ردیف با سرستون برابر نیست.'] }
+      status = 'rejected'
+    } else {
+      const parsed = parseBulkRow(user, fields, maps)
+      if (Object.keys(parsed.errors).length > 0) {
+        errors = parsed.errors
+        status = 'rejected'
+      } else {
+        warnings = bulkSimilarWarnings(fields, user)
+        if (warnings.length > 0 && !allow) {
+          status = 'skipped'
+        } else {
+          resourceId = createBulkResource(user, fields, parsed).id
+          status = 'created'
+        }
+      }
+    }
+
+    counts[status] += 1
+    rows.push({
+      row: record.line,
+      title: fields.title || '',
+      status,
+      resource_id: resourceId,
+      errors,
+      warnings,
+    })
+  }
+
+  return { total: dataRows.length, ...counts, rows }
+}
