@@ -22,6 +22,18 @@ export const downloadResourceFile = (id, fileId) => {
     .then((response) => response.data)
 }
 
+// GET /resources/{id}/preview/?file= ← 200 blob؛ تعداد صفحه‌ها فقط برای PDF در هدر می‌آید (قرارداد ۲.۲)
+export const previewResourceFile = (id, fileId) => {
+  if (USE_MOCK) return mock.previewResourceFile(id, fileParams(fileId))
+  return client
+    .get(`/resources/${id}/preview/`, { params: fileParams(fileId), responseType: 'blob' })
+    .then((response) => ({
+      blob: response.data,
+      pages: Number(response.headers['x-preview-pages']) || null,
+      totalPages: Number(response.headers['x-preview-total-pages']) || null,
+    }))
+}
+
 // توکن هرگز در آدرس نمی‌آید؛ فایل از object URL ذخیره می‌شود.
 export function saveBlob(blob, filename) {
   const url = URL.createObjectURL(blob)

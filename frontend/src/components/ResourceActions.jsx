@@ -22,7 +22,8 @@ export default function ResourceActions({
   onAction,
   busyAction = null,
 }) {
-  const allowedCount = ACTIONS.filter(({ key }) => permissions[key]).length
+  // پیش‌نمایش مجوز مطالعه یا دانلود نیست
+  const hasFullOperation = permissions.read || permissions.download
 
   return (
     <section className="actions" aria-label="عملیات">
@@ -57,7 +58,7 @@ export default function ResourceActions({
         ))}
       </ul>
 
-      {allowedCount === 0 && isAuthenticated && (
+      {!hasFullOperation && isAuthenticated && (
         <p className="actions__hint">حساب شما مجوز مطالعه یا دانلود این منبع را ندارد.</p>
       )}
       {accessStatus !== 'full' && !isAuthenticated && (

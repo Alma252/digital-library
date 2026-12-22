@@ -16,6 +16,7 @@ function renderDetail(resourceId, state) {
         <Routes>
           <Route path="/" element={<p>فهرست</p>} />
           <Route path="/resources/:id/read" element={<p>صفحه مطالعه</p>} />
+          <Route path="/resources/:id/preview" element={<p>صفحه پیش‌نمایش</p>} />
           <Route path="/resources/:id" element={<ResourceDetail />} />
         </Routes>
       </AuthProvider>
@@ -38,12 +39,18 @@ describe('صفحه جزئیات منبع', () => {
     expect(screen.getByText('ناشر')).toBeInTheDocument()
   })
 
-  it('منبع عمومی: مطالعه و دانلود برای ناشناس فعال است و پیش‌نمایش غیرفعال است', async () => {
+  it('منبع عمومی: پیش‌نمایش، مطالعه و دانلود برای ناشناس فعال است', async () => {
     renderDetail(id(1))
     await screen.findByRole('heading', { level: 1 })
     expect(screen.getByRole('button', { name: 'مطالعه آنلاین' })).toBeEnabled()
     expect(screen.getByRole('button', { name: 'دانلود' })).toBeEnabled()
-    expect(screen.getByRole('button', { name: 'پیش‌نمایش' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'پیش‌نمایش' })).toBeEnabled()
+  })
+
+  it('کلیک روی پیش‌نمایش، صفحه پیش‌نمایش را باز می‌کند', async () => {
+    renderDetail(id(1))
+    await userEvent.click(await screen.findByRole('button', { name: 'پیش‌نمایش' }))
+    expect(await screen.findByText('صفحه پیش‌نمایش')).toBeInTheDocument()
   })
 
   it('کلیک روی مطالعه آنلاین، صفحه مطالعه را باز می‌کند', async () => {
@@ -63,12 +70,12 @@ describe('صفحه جزئیات منبع', () => {
     click.mockRestore()
   })
 
-  it('منبع اشتراکی برای کاربر واردشده: دکمه غیرفعال با متن «مجاز نیست»', async () => {
+  it('منبع اشتراکی بدون اشتراک: فقط پیش‌نمایش فعال است و بقیه «مجاز نیست»', async () => {
     const { access, refresh } = await login({ username: 'user', password: 'user1234' })
     setTokens({ access, refresh })
     renderDetail(id(7))
     await screen.findByRole('heading', { level: 1 })
-    expect(screen.getByRole('button', { name: 'پیش‌نمایش' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'پیش‌نمایش' })).toBeEnabled()
     expect(screen.getByRole('button', { name: 'مطالعه آنلاین' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'دانلود' })).toBeDisabled()
     expect(screen.getAllByText('مجاز نیست').length).toBeGreaterThan(0)

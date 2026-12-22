@@ -173,8 +173,20 @@ function canSee(resource, user) {
   return false
 }
 
+// قرارداد ۲.۲: هر کس read یا download دارد پیش‌نمایش هم دارد؛ مجوز preview و سیاست subscription هم کافی است.
+function allowsPreview(resource, user) {
+  return (
+    canManageResource(user, resource) ||
+    allows(resource, user, 'read') ||
+    allows(resource, user, 'download') ||
+    hasGrant(user, resource, 'preview') ||
+    (resource.access_policy === 'subscription' && Boolean(user))
+  )
+}
+
 function allows(resource, user, operation) {
-  if (operation === 'preview' || !canSee(resource, user)) return false
+  if (!canSee(resource, user)) return false
+  if (operation === 'preview') return allowsPreview(resource, user)
   if (canManageResource(user, resource) || isFullStaff(user)) return true
   if (hasGrant(user, resource, operation)) return true
   const policy = resource.access_policy
@@ -186,7 +198,7 @@ function allows(resource, user, operation) {
 
 function permissionsFor(resource, user) {
   return {
-    preview: false,
+    preview: allows(resource, user, 'preview'),
     read: allows(resource, user, 'read'),
     download: allows(resource, user, 'download'),
   }
@@ -991,6 +1003,13 @@ async function resourceFileBlob(id, params, operation) {
 
 export const readResourceFile = (id, params) => resourceFileBlob(id, params, 'read')
 export const downloadResourceFile = (id, params) => resourceFileBlob(id, params, 'download')
+
+// فایل نمونه‌ی PDF فقط یک صفحه دارد؛ EPUB مثل سرور هدر صفحه ندارد.
+export async function previewResourceFile(id, params) {
+  const blob = await resourceFileBlob(id, params, 'preview')
+  const pages = blob.type === 'application/pdf' ? 1 : null
+  return { blob, pages, totalPages: pages }
+}
 
 // ───────── احراز هویت ─────────
 
