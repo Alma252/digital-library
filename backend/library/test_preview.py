@@ -9,7 +9,9 @@ from django.core.cache import cache
 from django.test import SimpleTestCase, override_settings
 from django.utils import timezone
 from pypdf import PdfReader, PdfWriter
-from pypdf.generic import ArrayObject, DictionaryObject, NameObject, NumberObject
+from pypdf.generic import (
+    ArrayObject, DecodedStreamObject, DictionaryObject, NameObject, NumberObject,
+)
 from rest_framework.test import APIClient
 
 from .access import AccessContext
@@ -64,6 +66,64 @@ def build_linked_pdf(texts, target):
     writer.pages[0][NameObject("/Annots")] = ArrayObject([writer._add_object(link)])
     buffer = io.BytesIO()
     writer.write(buffer)
+    return buffer.getvalue()
+
+
+def _stream(writer, data, **entries):
+    stream = DecodedStreamObject()
+    stream.set_data(data.encode("ascii"))
+    for key, value in entries.items():
+        stream[NameObject(f"/{key}")] = value
+    return writer._add_object(stream)
+
+
+def _form(writer, data, resources=None):
+    entries = {
+        "Type": NameObject("/XObject"), "Subtype": NameObject("/Form"),
+        "BBox": ArrayObject([NumberObject(n) for n in (0, 0, 200, 200)]),
+    }
+    if resources is not None:
+        entries["Resources"] = resources
+    return _stream(writer, data, **entries)
+
+
+def build_shared_resources_pdf(inherited=False):
+    """۱۰ صفحه با یک Resources مشترک؛ صفحه‌ی n فقط /Xn را رسم می‌کند.
+
+    صفحه‌ی ۱ علاوه بر آن: یک فرم با Resources مشترک که فرم دیگری را صدا می‌زند، و فرمی
+    بدون Resources که از صفحه ارث می‌برد. نام‌های /B و /AA عمداً شبیه کلیدهای صفحه‌اند.
+    """
+    writer = PdfWriter()
+    for _ in range(10):
+        writer.add_blank_page(width=200, height=200)
+    xobjects = DictionaryObject()
+    shared = writer._add_object(DictionaryObject({NameObject("/XObject"): xobjects}))
+    for number in range(1, 11):
+        xobjects[NameObject(f"/X{number}")] = _form(writer, f"% FORMMARK{number:02d}")
+    # «%» در PDF توضیح تا آخر سطر است؛ دستور باید در سطر بعد باشد
+    xobjects[NameObject("/B")] = _form(writer, "% NESTEDMARK\n/AA Do", resources=shared)
+    xobjects[NameObject("/AA")] = _form(writer, "% DEEPMARK")
+    xobjects[NameObject("/Inherit")] = _form(writer, "% INHERITMARK\n/X11 Do")
+    xobjects[NameObject("/X11")] = _form(writer, "% FROMPARENTMARK")
+    for number, page in enumerate(writer.pages, start=1):
+        content = f"/X{number} Do" + (" /B Do /Inherit Do" if number == 1 else "")
+        page[NameObject("/Contents")] = _stream(writer, content)
+        page[NameObject("/Resources")] = shared
+        page[NameObject("/PieceInfo")] = writer._add_object(_stream(writer, "PIECEMARK"))
+    if inherited:  # Resources روی گره‌ی /Pages و نه روی خود صفحه‌ها
+        writer.root_object["/Pages"].get_object()[NameObject("/Resources")] = shared
+        for page in writer.pages:
+            del page[NameObject("/Resources")]
+    buffer = io.BytesIO()
+    writer.write(buffer)
+    return buffer.getvalue()
+
+
+def build_unknown_encoding_epub():
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr(
+            "META-INF/container.xml", '<?xml version="1.0" encoding="no-such-encoding"?><container/>')
     return buffer.getvalue()
 
 
@@ -129,6 +189,25 @@ class BuilderTests(SimpleTestCase):
         preview = build_pdf_preview(self.write(build_linked_pdf(marks(10), target=2), "pdf"))
         self.assertNotIn(b"/Annots", preview.content)
         self.assertNotIn(b"/Link", preview.content)
+
+    def test_shared_resources_do_not_leak_other_pages(self):
+        for inherited in (False, True):
+            with self.subTest(inherited=inherited):
+                source = build_shared_resources_pdf(inherited)
+                self.assertIn(b"FORMMARK10", source)
+                content = build_pdf_preview(self.write(source, "pdf")).content
+                for kept in (b"FORMMARK01", b"FORMMARK02", b"NESTEDMARK", b"DEEPMARK",
+                             b"INHERITMARK", b"FROMPARENTMARK"):
+                    self.assertIn(kept, content)
+                for number in range(3, 11):
+                    self.assertNotIn(f"FORMMARK{number:02d}".encode(), content)
+                self.assertNotIn(b"PIECEMARK", content)
+                first, second = PdfReader(io.BytesIO(content)).pages
+                xobjects = first["/Resources"]["/XObject"]
+                # «/AA» را فقط فرم «/B» (با منابع خودش) صدا می‌زند، پس در منابع همان فرم می‌ماند
+                self.assertEqual(set(xobjects), {"/X1", "/B", "/Inherit", "/X11"})
+                self.assertEqual(set(xobjects["/B"]["/Resources"]["/XObject"]), {"/AA"})
+                self.assertEqual(set(second["/Resources"]["/XObject"]), {"/X2"})
 
     def test_garbage_and_encrypted_pdfs_are_rejected(self):
         with self.assertRaises(PreviewError):
@@ -384,6 +463,11 @@ class PreviewUnavailableTests(PreviewBase):
         response = self.preview(resource, expect=404)
         self.assertEqual(response.data["code"], "preview_unavailable")
         self.assertEqual(self.events().count(), 0)
+
+    def test_unknown_xml_encoding_in_epub_is_preview_unavailable(self):
+        resource = self.make_resource()
+        self.add_file(resource, content=build_unknown_encoding_epub(), kind="epub", name="book.epub")
+        self.assertEqual(self.preview(resource, expect=404).data["code"], "preview_unavailable")
 
     @override_settings(PREVIEW_MAX_BYTES=50)
     def test_oversized_preview_is_unavailable(self):

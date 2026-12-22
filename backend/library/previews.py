@@ -50,6 +50,131 @@ def pdf_page_count(total):
     return min(_setting("PREVIEW_PDF_MAX_PAGES", 5), max(1, total // 5))
 
 
+# فقط کلیدهایی از صفحه که برای نمایش آن لازم‌اند؛ لینک، یادداشت، اکشن، پیوست و فراداده کپی نمی‌شوند
+_PAGE_KEYS = {
+    "/Type", "/Parent", "/Contents", "/Resources", "/Group", "/Rotate", "/UserUnit",
+    "/MediaBox", "/CropBox", "/BleedBox", "/TrimBox", "/ArtBox",
+}
+_PRIVATE_KEYS = ("/Metadata", "/PieceInfo", "/AF")
+# عملگر محتوای PDF ← دسته‌ای از Resources که نامش را صدا می‌زند
+_NAME_OPERATORS = {
+    b"Do": "/XObject", b"Tf": "/Font", b"gs": "/ExtGState", b"sh": "/Shading",
+    b"cs": "/ColorSpace", b"CS": "/ColorSpace", b"scn": "/Pattern", b"SCN": "/Pattern",
+    b"BDC": "/Properties", b"DP": "/Properties",
+}
+# فضای رنگ‌هایی که بدون صدا زدن نام استفاده می‌شوند
+_IMPLICIT_NAMES = {"/ColorSpace": {"/DefaultGray", "/DefaultRGB", "/DefaultCMYK"}}
+
+
+def _resolve(value):
+    return value.get_object() if value is not None else None
+
+
+class _ResourcePruner:
+    """از Resources فقط مدخل‌هایی را نگه می‌دارد که محتوای صفحه‌های پیش‌نمایش صدا می‌زند.
+
+    صفحه‌های یک PDF می‌توانند یک Resources مشترک داشته باشند؛ کپی کامل آن، تصویرها و
+    متن صفحه‌های دیگر را هم داخل پیش‌نمایش می‌برد. دیکشنری مشترک تغییر نمی‌کند و برای
+    هر صاحب محتوا نسخه‌ی تازه ساخته می‌شود.
+    """
+
+    def __init__(self, pdf):
+        self.pdf = pdf
+        self.done = set()  # اشیایی که Resources خودشان یک‌بار هرس شده (جلوی حلقه را هم می‌گیرد)
+
+    def prune(self, resources, streams):
+        from pypdf.generic import DictionaryObject, NameObject
+
+        used = {}
+        self._walk(streams, resources, used)
+        pruned = DictionaryObject()
+        for category in resources:
+            entries = _resolve(resources.raw_get(category))
+            if not isinstance(entries, DictionaryObject):  # /ProcSet آرایه است
+                pruned[NameObject(category)] = entries
+                continue
+            keep = used.get(category, set()) | _IMPLICIT_NAMES.get(category, set())
+            pruned[NameObject(category)] = DictionaryObject(
+                {NameObject(name): entries.raw_get(name) for name in entries if name in keep})
+        return pruned
+
+    def _walk(self, streams, resources, used):
+        for stream in streams:
+            for category, name in self._names(stream):
+                names = used.setdefault(category, set())
+                if name in names:
+                    continue
+                names.add(name)
+                entries = _resolve(resources.get(category))
+                if entries is not None and name in entries:
+                    self._visit(category, entries[name], resources, used)
+
+    def _names(self, stream):
+        from pypdf.generic import ContentStream, NameObject
+
+        for operands, operator in ContentStream(stream, self.pdf).operations:
+            if operator == b"INLINE IMAGE":
+                settings_dict = operands["settings"]
+                for key in ("/CS", "/ColorSpace"):
+                    if isinstance(settings_dict.get(key), NameObject):
+                        yield "/ColorSpace", settings_dict[key]
+                continue
+            category = _NAME_OPERATORS.get(operator)
+            if category is None or not operands:
+                continue
+            # در scn و BDC و DP نام، آخرین عملوند است
+            name = operands[-1] if operator in (b"scn", b"SCN", b"BDC", b"DP") else operands[0]
+            if isinstance(name, NameObject):
+                yield category, name
+
+    def _visit(self, category, entry, resources, used):
+        """مدخلی که خودش محتوا یا ارجاع به محتوا دارد هم هرس می‌شود."""
+        entry = _resolve(entry)
+        if category == "/XObject":
+            for key in _PRIVATE_KEYS:
+                entry.pop(key, None)
+            if entry.get("/Subtype") == "/Form":
+                self._child(entry, [entry], resources, used)
+        elif category == "/Pattern":
+            if entry.get("/PatternType") == 1:
+                self._child(entry, [entry], resources, used)
+            elif "/ExtGState" in entry:
+                self._visit("/ExtGState", entry["/ExtGState"], resources, used)
+        elif category == "/Font":
+            if entry.get("/Subtype") == "/Type3":
+                glyphs = entry["/CharProcs"]
+                self._child(entry, [glyphs[name] for name in glyphs], resources, used)
+        elif category == "/ExtGState":
+            mask = _resolve(entry.get("/SMask"))
+            if hasattr(mask, "keys") and "/G" in mask:
+                self._child(mask["/G"], [mask["/G"]], resources, used)
+            if "/Font" in entry:
+                self._visit("/Font", entry["/Font"][0], resources, used)
+
+    def _child(self, holder, streams, parent_resources, parent_used):
+        from pypdf.generic import NameObject
+
+        own = _resolve(holder.get("/Resources"))
+        if own is None:  # بدون Resources خودش، از والد ارث می‌برد
+            self._walk(streams, parent_resources, parent_used)
+        elif id(holder) not in self.done:
+            self.done.add(id(holder))
+            holder[NameObject("/Resources")] = self.prune(own, streams)
+
+
+def _strip_page(page, pruner):
+    """صفحه‌ی خوانده‌شده را (فقط در حافظه) به حداقلِ لازم برای نمایش می‌رساند."""
+    from pypdf.generic import NameObject
+
+    for key in list(page.keys()):
+        if key not in _PAGE_KEYS:
+            del page[key]
+    resources = _resolve(page.get("/Resources"))
+    if resources is not None:
+        contents = page.get_contents()
+        page[NameObject("/Resources")] = pruner.prune(resources, [] if contents is None else [contents])
+
+
 def build_pdf_preview(path):
     from pypdf import PdfReader, PdfWriter
 
@@ -67,9 +192,11 @@ def build_pdf_preview(path):
             raise PreviewError("empty pdf")
         count = pdf_page_count(total)
         writer = PdfWriter()  # نوشتن روی نویسنده‌ی خالی: فراداده و پیوست‌های فایل اصلی کپی نمی‌شود
+        pruner = _ResourcePruner(reader)
         for index in range(count):
-            # لینک‌ها و یادداشت‌ها کپی نمی‌شوند؛ وگرنه صفحه‌ی مقصدِ لینک هم داخل خروجی می‌آید
-            writer.add_page(reader.pages[index], excluded_keys=["/Annots", "/AA", "/B"])
+            page = reader.pages[index]
+            _strip_page(page, pruner)  # اگر هرس شکست بخورد، پیش‌نمایش ساخته نمی‌شود (نه نسخه‌ی کامل)
+            writer.add_page(page)
         buffer = io.BytesIO()
         writer.write(buffer)
     except PreviewError:
@@ -128,7 +255,8 @@ def _epub_paragraphs(path):
     except PreviewError:
         raise
     except (
-        zipfile.BadZipFile, KeyError, ParseError, ValueError, OSError, RuntimeError, ExtractionError,
+        # LookupError: مدخل ناموجود در zip (KeyError) و encoding ناشناخته در XML
+        zipfile.BadZipFile, LookupError, ParseError, ValueError, OSError, RuntimeError, ExtractionError,
         zlib.error, EOFError, NotImplementedError,
     ) as exc:
         raise PreviewError("epub preview failed") from exc
