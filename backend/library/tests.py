@@ -451,7 +451,7 @@ class ResourceContractTests(APITestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(
             response.data["permissions"],
-            {"preview": False, "read": True, "download": True},
+            {"preview": True, "read": True, "download": True},
         )
         self.assertEqual(response.data["access_status"], "full")
         self.assertEqual(len(response.data["files"]), 1)

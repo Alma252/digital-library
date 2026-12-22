@@ -239,21 +239,15 @@ class DeliveryAccessTests(DeliveryBase):
         client = self.client_for(None)
         self.assertEqual(client.get(f"/api/resources/{uuid.uuid4()}/read/").status_code, 404)
 
-    def test_preview_is_forbidden_for_everyone_who_can_see_the_resource(self):
-        public = self.make_resource()
-        self.add_file(public)
+    def test_preview_is_forbidden_when_visible_without_preview_permission(self):
         hidden = self.make_resource("محرمانه", policy=P.CONFIDENTIAL)
         self.add_file(hidden)
-        for user in (None, self.reader, self.librarian, self.admin):
-            response = self.fetch(public, "preview", user)
-            self.assertEqual(response.status_code, 403)
-            self.assertEqual(response.data["code"], "forbidden")
         self.assertEqual(self.fetch(hidden, "preview", None).status_code, 404)
         self.assertEqual(self.fetch(hidden, "preview", self.reader).status_code, 404)
-        self.assertEqual(self.fetch(hidden, "preview", self.admin).status_code, 403)
-        client = APIClient()
-        client.credentials(HTTP_AUTHORIZATION="Bearer garbage")
-        self.assertEqual(client.get(self.url(public, "preview")).status_code, 401)
+        AccessGrant.objects.create(user=self.reader, resource=hidden, operation="view_info")
+        response = self.fetch(hidden, "preview", self.reader)
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.data["code"], "forbidden")
         self.assertEqual(self.events().count(), 0)
 
     def test_rejected_requests_do_not_create_usage_events(self):
@@ -261,7 +255,7 @@ class DeliveryAccessTests(DeliveryBase):
         self.add_file(resource)
         self.fetch(resource, "read", self.reader)                      # 403
         self.fetch(resource, "read", None)                             # 404
-        self.fetch(resource, "preview", self.admin)                    # 403
+        self.fetch(resource, "preview", self.admin)                    # 404 (فایل ساختگی)
         self.assertEqual(self.events().count(), 0)
 
 

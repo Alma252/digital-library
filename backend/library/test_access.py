@@ -52,7 +52,7 @@ class SubscriptionAccessTests(AccessTestBase):
 
     def test_without_subscription_no_file_access(self):
         self.assertEqual(
-            self.perms(self.resource), {"preview": False, "read": False, "download": False}
+            self.perms(self.resource), {"preview": True, "read": False, "download": False}
         )
 
     def test_active_subscription_covering_category_allows_read_and_download(self):
@@ -60,7 +60,7 @@ class SubscriptionAccessTests(AccessTestBase):
         perms = self.perms(self.resource)
         self.assertTrue(perms["read"])
         self.assertTrue(perms["download"])
-        self.assertFalse(perms["preview"])
+        self.assertTrue(perms["preview"])
         self.assertEqual(get_access_status(perms), "full")
 
     def test_plan_membership_is_not_unlimited_access(self):
@@ -130,7 +130,7 @@ class GrantAccessTests(AccessTestBase):
         detail = self.client.get(f"/api/resources/{self.resource.id}/")
         self.assertEqual(detail.status_code, 200)
         self.assertEqual(
-            detail.data["permissions"], {"preview": False, "read": True, "download": False}
+            detail.data["permissions"], {"preview": True, "read": True, "download": False}
         )
         self.assertEqual(detail.data["access_status"], "partial")
 
@@ -178,9 +178,9 @@ class GrantAccessTests(AccessTestBase):
         self.client.force_authenticate(self.user)
         self.assertEqual(self.client.get("/api/resources/").data["count"], 0)
 
-    def test_preview_stays_false_even_with_preview_grant(self):
+    def test_preview_grant_gives_preview(self):
         self.grant(resource=self.resource, operation="preview")
-        self.assertFalse(self.perms(self.resource)["preview"])
+        self.assertTrue(self.perms(self.resource)["preview"])
 
     def test_staff_sees_everything_and_can_read_and_download(self):
         librarian = User.objects.create_user(
@@ -188,7 +188,7 @@ class GrantAccessTests(AccessTestBase):
         perms = self.perms(self.resource, user=librarian)
         self.assertTrue(perms["read"])
         self.assertTrue(perms["download"])
-        self.assertFalse(perms["preview"])
+        self.assertTrue(perms["preview"])
         self.client.force_authenticate(librarian)
         self.assertEqual(self.client.get("/api/resources/").data["count"], 1)
 

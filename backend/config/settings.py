@@ -164,14 +164,20 @@ TESTING = "test" in sys.argv
 RESOURCE_LIST_THROTTLE_RATE = os.getenv("RESOURCE_LIST_THROTTLE_RATE", "120/min")
 RESOURCE_TEXT_SEARCH_THROTTLE_RATE = os.getenv("RESOURCE_TEXT_SEARCH_THROTTLE_RATE", "30/min")
 RESOURCE_SUGGEST_THROTTLE_RATE = os.getenv("RESOURCE_SUGGEST_THROTTLE_RATE", "60/min")
+# پیش‌نمایش (قرارداد ۲.۲)
+PREVIEW_PDF_MAX_PAGES = int(os.getenv("PREVIEW_PDF_MAX_PAGES", "5"))
+PREVIEW_EPUB_MAX_CHARS = int(os.getenv("PREVIEW_EPUB_MAX_CHARS", "6000"))
+PREVIEW_MAX_BYTES = int(os.getenv("PREVIEW_MAX_BYTES", str(20 * 1024 * 1024)))
+RESOURCE_PREVIEW_THROTTLE_RATE = os.getenv("RESOURCE_PREVIEW_THROTTLE_RATE", "60/min")
 if TESTING:
     RESOURCE_LIST_THROTTLE_RATE = "100000/min"
     RESOURCE_TEXT_SEARCH_THROTTLE_RATE = "100000/min"
     RESOURCE_SUGGEST_THROTTLE_RATE = "100000/min"
+    RESOURCE_PREVIEW_THROTTLE_RATE = "100000/min"
 # استخراج متن (قرارداد ۲.۰ بخش ۶)
 EXTRACTION_MAX_CHARS = int(os.getenv("EXTRACTION_MAX_CHARS", "2000000"))
 EXTRACTION_STALE_MINUTES = int(os.getenv("EXTRACTION_STALE_MINUTES", "30"))
 EXTRACTION_MIN_TEXT_CHARS = int(os.getenv("EXTRACTION_MIN_TEXT_CHARS", "20"))
 
 # فرانت با blob کار می‌کند و نام فایل را از files[].original_name هم می‌تواند بگیرد (قرارداد ۱.۳)
-CORS_EXPOSE_HEADERS = ["Content-Disposition"]
+CORS_EXPOSE_HEADERS = ["Content-Disposition", "X-Preview-Pages", "X-Preview-Total-Pages"]

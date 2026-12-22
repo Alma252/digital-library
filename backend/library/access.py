@@ -133,10 +133,22 @@ class AccessContext:
             return self.role is not None and self._has_grant(resource.id, _category_ids(resource))
         return False
 
+    def _allows_preview(self, resource):
+        """پیش‌نمایش (قرارداد ۲.۲): مستقل بررسی می‌شود، ولی هر کس read یا download دارد پیش‌نمایش هم دارد."""
+        if self.is_staff or self.can_manage(resource):
+            return True
+        if self.allows(resource, Op.READ) or self.allows(resource, Op.DOWNLOAD):
+            return True
+        if self._has_grant(resource.id, _category_ids(resource), Op.PREVIEW):
+            return True
+        return resource.access_policy == P.SUBSCRIPTION and self.role is not None
+
     def allows(self, resource, operation):
-        """operation یکی از Op.READ یا Op.DOWNLOAD است. preview در اسپرینت ۱ همیشه ممنوع است."""
-        if operation == Op.PREVIEW or not self.can_see(resource):
+        """operation یکی از Op.PREVIEW، Op.READ یا Op.DOWNLOAD است؛ منبع نادیدنی هیچ‌کدام را ندارد."""
+        if not self.can_see(resource):
             return False
+        if operation == Op.PREVIEW:
+            return self._allows_preview(resource)
         if self.can_manage(resource):
             return True
         if self.is_staff:
@@ -239,7 +251,7 @@ def category_scope_error(ctx, category_ids):
 
 def get_permissions(ctx, resource):
     return {
-        "preview": False,   # اسپرینت ۱
+        "preview": ctx.allows(resource, Op.PREVIEW),
         "read": ctx.allows(resource, Op.READ),
         "download": ctx.allows(resource, Op.DOWNLOAD),
     }
