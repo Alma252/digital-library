@@ -491,6 +491,53 @@ export async function deleteResource(id) {
   resource.updated_at = resource.deleted_at
 }
 
+// بخش ۳ قرارداد ۲.۱: حذف دائمی منبع حذف‌شده (فقط مدیر)
+// confirm_title بعد از trim باید دقیقاً با عنوان یکی باشد؛ نتیجه: { id, removed_files, failed_files }
+export async function permanentlyDeleteResource(id, confirmTitle) {
+  await delay()
+  const user = currentUser()
+  if (!user) {
+    throw apiError(401, { code: 'unauthorized', message: 'برای ادامه باید وارد شوید.' })
+  }
+  if (!isAdmin(user)) {
+    throw apiError(403, { code: 'forbidden', message: 'فقط مدیر سامانه اجازه حذف دائمی منبع را دارد.' })
+  }
+
+  const resource = resources.find((item) => item.id === id)
+  if (!resource) {
+    throw apiError(404, { code: 'not_found', message: 'منبع پیدا نشد.' })
+  }
+  if (!resource.is_deleted) {
+    throw apiError(409, {
+      code: 'not_deleted',
+      message: 'فقط منبع حذف‌شده را می‌شود دائمی حذف کرد.',
+    })
+  }
+  const title = String(confirmTitle ?? '').trim()
+  if (!title) {
+    throw validationError({ confirm_title: [required] })
+  }
+  if (title !== String(resource.title ?? '').trim()) {
+    throw validationError({ confirm_title: ['عنوان واردشده با عنوان منبع یکسان نیست.'] })
+  }
+
+  const removedFiles = (resource.files || []).length
+  resources.splice(resources.indexOf(resource), 1)
+  // مجوزها، رویدادهای استفاده و پیوند طرح‌ها هم پاک می‌شوند
+  for (let index = grants.length - 1; index >= 0; index -= 1) {
+    if (grants[index].resource_id === id) grants.splice(index, 1)
+  }
+  for (let index = usageEvents.length - 1; index >= 0; index -= 1) {
+    if (usageEvents[index].resource_id === id) usageEvents.splice(index, 1)
+  }
+  for (const plan of plans) {
+    if (Array.isArray(plan.resource_ids)) {
+      plan.resource_ids = plan.resource_ids.filter((item) => item !== id)
+    }
+  }
+  return { id, removed_files: removedFiles, failed_files: 0 }
+}
+
 export async function listCategories() {
   await delay(150)
   return categories
@@ -1193,6 +1240,12 @@ export async function listPanelResources(params = {}) {
   await delay()
   const user = currentUser()
   requireStaff(user)
+  if (params.deleted !== undefined && params.deleted !== null && params.deleted !== '' &&
+      !['true', 'false'].includes(String(params.deleted))) {
+    throw validationError({ deleted: ['مقدار deleted باید true یا false باشد.'] })
+  }
+  const onlyDeleted = String(params.deleted) === 'true'
+  if (onlyDeleted) requireAdmin(user)
   const { status, access_policy, file_type, extraction } = params
   const rawTagValues = [].concat(params.tag ?? []).filter((id) => id !== '' && id != null)
   if (rawTagValues.some((id) => !/^\d+$/.test(String(id)))) {
@@ -1220,8 +1273,13 @@ export async function listPanelResources(params = {}) {
 
   const matches = []
   for (const resource of resources) {
-    if (!canManageResource(user, resource)) continue
-    if (resource.is_deleted || (status && resource.status !== status) ||
+    if (onlyDeleted) {
+      if (!resource.is_deleted) continue
+    } else {
+      if (!canManageResource(user, resource)) continue
+      if (resource.is_deleted) continue
+    }
+    if ((status && resource.status !== status) ||
         (access_policy && resource.access_policy !== access_policy)) continue
     if (wantedTags.length > 0 && !(resource.tag_ids || []).some((id) => wantedTags.includes(String(id)))) continue
     const files = (resource.files || []).filter((file) => file.is_current !== false)
@@ -1236,7 +1294,9 @@ export async function listPanelResources(params = {}) {
       const tokens = text.match(/[\p{L}\p{N}_]+/gu) || []
       if (!words.every((word) => tokens.some((token) => token.startsWith(word)))) continue
     }
-    matches.push(panelResourceRow(resource, files))
+    const row = panelResourceRow(resource, files)
+    if (onlyDeleted) row.deleted_at = resource.deleted_at ?? null
+    matches.push(row)
   }
   matches.sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at) || byId(a, b))
   const page = paginate(matches, params, '/panel/resources/')

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { parseApiError } from '../../utils/errors.js'
 import { clearTokens, setTokens } from '../tokens.js'
 import * as mock from './handlers.js'
-import { librarianScopes, resources, subscriptions, tags, users, categories, grants, plans } from './data.js'
+import { librarianScopes, resources, subscriptions, tags, usageEvents, users, categories, grants, plans } from './data.js'
 
 const failure = async (run) => {
   try {
@@ -17,6 +17,22 @@ async function loginAs(username, password) {
   const data = await mock.login({ username, password })
   setTokens(data)
   return data
+}
+
+// وضعیت اولیه‌ی حذف نرم منابع seed (منبع نمونه‌ی حذف‌شده) برای بازگردانی بین تست‌ها
+const seededDeletion = new Map(resources.map((resource) => [
+  resource.id,
+  { is_deleted: Boolean(resource.is_deleted), deleted_at: resource.deleted_at },
+]))
+
+// تست‌های قبلی ممکن است منابع را حذف‌نرم‌شده رها کرده باشند؛ فقط منبع نمونه‌ی حذف‌شده باید حذف‌شده بماند.
+function resetDeletions() {
+  for (const resource of resources) {
+    const state = seededDeletion.get(resource.id)
+    resource.is_deleted = state ? state.is_deleted : false
+    if (state?.deleted_at) resource.deleted_at = state.deleted_at
+    else delete resource.deleted_at
+  }
 }
 
 describe('mock: فهرست منابع (مطابق قرارداد)', () => {
@@ -1484,11 +1500,7 @@ describe('mock: دسته‌بندی و برچسب (بخش ۱ قرارداد ۲.�
 describe('mock: پیشنهاد عبارت (بخش ۷ قرارداد ۲.۱)', () => {
   beforeEach(() => {
     clearTokens()
-    // تست‌های قبلی ممکن است منبعی را حذف‌نرم‌شده رها کرده باشند.
-    for (const resource of resources) {
-      resource.is_deleted = false
-      delete resource.deleted_at
-    }
+    resetDeletions()
   })
 
   it('اعتبارسنجی q و limit و شکل پاسخ', async () => {
@@ -1549,10 +1561,7 @@ describe('mock: گزارش‌ها (بخش ۶ قرارداد ۲.۱)', () => {
   beforeEach(() => {
     clearTokens()
     // تست‌های قبلی ممکن است منبعی را حذف‌نرم‌شده رها کرده باشند؛ گزارش وضعیت منابع زنده را می‌شمارد.
-    for (const resource of resources) {
-      resource.is_deleted = false
-      delete resource.deleted_at
-    }
+    resetDeletions()
   })
 
   it('نمای کلی شکل درست، تعریف‌ها و شمارش‌های بدون تداخل دارد', async () => {
@@ -1644,5 +1653,84 @@ describe('mock: گزارش‌ها (بخش ۶ قرارداد ۲.۱)', () => {
     await loginAs('librarian', 'lib12345')
     expect((await failure(() => mock.reportOverview({}))).status).toBe(403)
     expect((await failure(() => mock.reportTopResources({ metric: 'read' }))).status).toBe(403)
+  })
+})
+
+describe('mock: حذف دائمی منابع (F14، بخش ۳ قرارداد ۲.۱)', () => {
+  it('فقط مدیر فهرست حذف‌شده‌ها را با deleted_at می‌بیند', async () => {
+    expect((await failure(() => mock.listPanelResources({ deleted: 'true' }))).status).toBe(401)
+    await loginAs('librarian', 'lib12345')
+    expect((await failure(() => mock.listPanelResources({ deleted: 'true' }))).status).toBe(403)
+    expect((await failure(() => mock.listPanelResources({ deleted: 'بله' }))).status).toBe(400)
+    await loginAs('admin', 'admin1234')
+    try {
+      const deleted = await mock.listPanelResources({ deleted: 'true' })
+      expect(deleted.results.length).toBeGreaterThan(0)
+      expect(deleted.results.every((row) => typeof row.deleted_at === 'string')).toBe(true)
+      expect(deleted.results.some((row) => row.id === '00000000-0000-4000-8000-000000000999')).toBe(true)
+      const active = await mock.listPanelResources({})
+      expect(active.results.every((row) => !('deleted_at' in row))).toBe(true)
+      expect((await mock.listPanelResources({ deleted: 'false' })).count).toBe(active.count)
+      expect((await mock.listPanelResources({ deleted: 'true', search: 'منبع' })).count).toBe(1)
+    } finally {
+      clearTokens()
+    }
+  })
+
+  it('حذف دائمی: تأیید عنوان، 409 برای منبع فعال، نقش‌ها و پاک‌شدن وابستگی‌ها', async () => {
+    await loginAs('admin', 'admin1234')
+    const initialResources = [...resources]
+    const created = await mock.createResource({ title: 'منبع آزمون حذف دائمی' })
+    const grant = {
+      id: 9999, user_id: 3, group_id: null, resource_id: created.id, category_id: null,
+      operation: 'read', valid_from: null, valid_until: null, revoked_at: null,
+      granted_by: 1, created_at: new Date().toISOString(),
+    }
+    const event = {
+      id: 9999, resource_id: created.id, kind: 'read', success: true, user_id: 3,
+      created_at: new Date().toISOString(),
+    }
+    const plan = plans[0]
+    const planIds = plan.resource_ids
+    try {
+      grants.push(grant)
+      usageEvents.push(event)
+      plan.resource_ids = [...(planIds || []), created.id]
+
+      const notDeleted = await failure(() => mock.permanentlyDeleteResource(created.id, created.title))
+      expect(notDeleted).toMatchObject({ status: 409, code: 'not_deleted' })
+
+      await mock.deleteResource(created.id)
+      const wrong = await failure(() => mock.permanentlyDeleteResource(created.id, 'عنوان دیگر'))
+      expect(wrong.status).toBe(400)
+      expect(wrong.fieldErrors.confirm_title).toBeTruthy()
+      const empty = await failure(() => mock.permanentlyDeleteResource(created.id, '   '))
+      expect(empty.fieldErrors.confirm_title).toBeTruthy()
+      expect((await failure(() => mock.permanentlyDeleteResource('missing-id', created.title))).status).toBe(404)
+
+      const result = await mock.permanentlyDeleteResource(created.id, `  ${created.title}  `)
+      expect(result).toEqual({ id: created.id, removed_files: 0, failed_files: 0 })
+      expect(resources.some((item) => item.id === created.id)).toBe(false)
+      expect(grants.some((item) => item.id === grant.id)).toBe(false)
+      expect(usageEvents.some((item) => item.id === event.id)).toBe(false)
+      expect(plan.resource_ids).not.toContain(created.id)
+      const deletedPage = await mock.listPanelResources({ deleted: 'true', page_size: 50 })
+      expect(deletedPage.results.some((row) => row.id === created.id)).toBe(false)
+
+      await loginAs('librarian', 'lib12345')
+      expect((await failure(() => mock.permanentlyDeleteResource(created.id, created.title))).status).toBe(403)
+      clearTokens()
+      expect((await failure(() => mock.permanentlyDeleteResource(created.id, created.title))).status).toBe(401)
+    } finally {
+      resources.splice(0, resources.length, ...initialResources)
+      plan.resource_ids = planIds
+      for (let index = grants.length - 1; index >= 0; index -= 1) {
+        if (grants[index].id === grant.id) grants.splice(index, 1)
+      }
+      for (let index = usageEvents.length - 1; index >= 0; index -= 1) {
+        if (usageEvents[index].id === event.id) usageEvents.splice(index, 1)
+      }
+      clearTokens()
+    }
   })
 })

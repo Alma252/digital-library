@@ -8,7 +8,8 @@ const data = (request) => request.then((response) => response.data)
 export const listResources = (params) =>
   USE_MOCK ? mock.listResources(params) : data(client.get('/resources/', { params }))
 
-// params: { search, status, access_policy, file_type, extraction, page, page_size }
+// params: { search, status, access_policy, file_type, extraction, deleted, page, page_size }
+// deleted=true فقط برای مدیر است و منابع حذف‌شده را با deleted_at برمی‌گرداند (بخش ۳ قرارداد ۲.۱).
 export const listPanelResources = (params) =>
   USE_MOCK ? mock.listPanelResources(params) : data(client.get('/panel/resources/', { params }))
 
@@ -72,6 +73,13 @@ export const archiveResource = (id) =>
 
 export const deleteResource = (id) =>
   USE_MOCK ? mock.deleteResource(id) : client.delete(`/resources/${id}/`)
+
+// بخش ۳ قرارداد ۲.۱: حذف دائمی منبع حذف‌شده (فقط مدیر)
+// نتیجه: { id, removed_files, failed_files }
+export const permanentlyDeleteResource = (id, confirmTitle) =>
+  USE_MOCK
+    ? mock.permanentlyDeleteResource(id, confirmTitle)
+    : data(client.delete(`/resources/${id}/permanent/`, { data: { confirm_title: confirmTitle } }))
 
 // بخش ۴ قرارداد ۲.۱: ثبت گروهی منابع (کتابدار و مدیر)
 // قالب CSV با UTF-8 BOM — نتیجه: Blob

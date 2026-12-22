@@ -124,6 +124,32 @@ function build(index) {
 // ۲۶ منبع (۳ صفحه با page_size پیش‌فرض ۱۰)
 export const resources = Array.from({ length: 26 }, (_, i) => build(i))
 
+// منبع حذف‌شده‌ی نمونه (حذف نرم) برای فهرست «حذف‌شده‌ها» و حذف دائمی (بخش ۳ قرارداد ۲.۱)
+resources.push({
+  id: '00000000-0000-4000-8000-000000000999',
+  title: 'منبع حذف‌شده',
+  authors: [{ id: 1, name: 'سارا محمدی' }],
+  publisher: 'انتشارات نمونه',
+  publication_year: 1390,
+  calendar: 'shamsi',
+  language: 'fa',
+  categories: [{ id: 1, name: 'ادبیات' }],
+  tag_ids: [],
+  keywords: '',
+  description: '',
+  isbn: '',
+  status: 'published',
+  access_policy: 'public',
+  created_by: { id: 2, username: 'librarian' },
+  files: [],
+  file_type: null,
+  extracted_text: '',
+  created_at: '2026-11-20T10:30:00Z',
+  updated_at: '2026-12-12T16:10:00Z',
+  is_deleted: true,
+  deleted_at: '2026-12-12T16:10:00Z',
+})
+
 // اشتراک‌های نمونه برای صفحه‌ی «حساب و اشتراک» (قرارداد بخش ۱)
 // status ذخیره‌شده می‌ماند؛ وضعیت مؤثر در handlers محاسبه می‌شود.
 // گروه‌ها فقط در پنل جنگو ساخته می‌شوند؛ endpoint مدیریت گروه نداریم (بخش ۲ قرارداد).
