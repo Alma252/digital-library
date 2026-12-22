@@ -6,7 +6,14 @@ import { AuthProvider } from '../context/AuthContext.jsx'
 import { login } from '../api/auth.js'
 import { clearTokens, setTokens } from '../api/tokens.js'
 import { resources } from '../api/mock/data.js'
+import { previewResourceFile } from '../api/files.js'
 import ResourceRead from './ResourceRead.jsx'
+
+// همان پیاده‌سازی واقعی، فقط قابل جایگزینی برای خطا و هدرهای صفحه
+vi.mock('../api/files.js', async (importOriginal) => {
+  const actual = await importOriginal()
+  return { ...actual, previewResourceFile: vi.fn(actual.previewResourceFile) }
+})
 
 const epubMock = vi.hoisted(() => {
   const rendition = { display: vi.fn(), prev: vi.fn(), next: vi.fn(), destroy: vi.fn() }
@@ -118,5 +125,66 @@ describe('صفحه مطالعه منبع', () => {
     expect(await screen.findByRole('heading', { name: 'تاریخ معاصر ایران' })).toBeInTheDocument()
     expect(await screen.findByRole('alert')).toHaveTextContent('شناسهٔ فایل باید عدد صحیح باشد.')
     expect(screen.queryByRole('button', { name: 'تلاش دوباره' })).not.toBeInTheDocument()
+  })
+})
+
+function renderPreview(resourceId) {
+  return render(
+    <MemoryRouter initialEntries={[`/resources/${resourceId}/preview`]}>
+      <AuthProvider>
+        <Routes>
+          <Route path="/login" element={<p>ورود</p>} />
+          <Route path="/resources/:id/preview" element={<ResourceRead preview />} />
+          <Route path="/resources/:id" element={<p>جزئیات منبع</p>} />
+        </Routes>
+      </AuthProvider>
+    </MemoryRouter>,
+  )
+}
+
+describe('صفحه پیش‌نمایش منبع', () => {
+  const partialNotice = /این فقط بخشی از فایل است/
+
+  it('PDF را با پیام «فقط بخشی از فایل» و تعداد صفحه‌ها نشان می‌دهد', async () => {
+    previewResourceFile.mockResolvedValueOnce({
+      blob: new Blob(['%PDF'], { type: 'application/pdf' }), pages: 3, totalPages: 18,
+    })
+    renderPreview(id(1))
+    const frame = await screen.findByTitle('پیش‌نمایش book-1.pdf')
+    expect(frame).toHaveAttribute('src', 'blob:reader')
+    expect(screen.getByText(partialNotice)).toHaveTextContent('۳ صفحه از ۱۸ صفحه')
+  })
+
+  it('EPUB را بدون تعداد صفحه و با همان نمایشگر نشان می‌دهد', async () => {
+    renderPreview(id(3))
+    expect(await screen.findByRole('region', { name: 'پیش‌نمایش کتاب' })).toBeInTheDocument()
+    expect(screen.getByText(partialNotice)).not.toHaveTextContent('صفحه از')
+    expect(epubMock.factory).toHaveBeenCalledWith('blob:reader', { openAs: 'epub' })
+  })
+
+  it('preview_unavailable پیام خود سرور را دارد، نه «منبع پیدا نشد»', async () => {
+    previewResourceFile.mockRejectedValueOnce({
+      response: {
+        status: 404,
+        data: new Blob([JSON.stringify({ code: 'preview_unavailable', message: 'پیش‌نمایش این فایل در دسترس نیست.' })]),
+      },
+    })
+    renderPreview(id(1))
+    expect(await screen.findByText('پیش‌نمایش این فایل در دسترس نیست.')).toBeInTheDocument()
+    expect(screen.queryByText('منبع پیدا نشد')).not.toBeInTheDocument()
+    expect(screen.queryByText(partialNotice)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'تلاش دوباره' })).not.toBeInTheDocument()
+  })
+
+  it('بدون مجوز پیش‌نمایش: پیام 403 سرور', async () => {
+    const { access, refresh } = await login({ username: 'subscriber_demo', password: 'demo1234' })
+    setTokens({ access, refresh })
+    renderPreview(id(12))
+    expect(await screen.findByRole('alert')).toHaveTextContent('شما مجوز این عملیات را ندارید.')
+  })
+
+  it('منبع نادیدنی: پیام «منبع پیدا نشد»', async () => {
+    renderPreview(id(10))
+    expect(await screen.findByText('منبع پیدا نشد')).toBeInTheDocument()
   })
 })

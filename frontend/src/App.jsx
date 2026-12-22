@@ -36,6 +36,7 @@ export default function App() {
         <Route path="resources/new" element={<ResourceForm />} />
         <Route path="resources/:id/edit" element={<ResourceForm />} />
         <Route path="resources/:id/read" element={<ResourceRead />} />
+        <Route path="resources/:id/preview" element={<ResourceRead preview />} />
         <Route path="resources/:id" element={<ResourceDetail />} />
         <Route path="login" element={<Login />} />
         <Route path="register" element={<Register />} />

@@ -98,3 +98,52 @@ describe('mock: دریافت فایل (قرارداد ۲.۱ بخش ۲)', () => {
     }
   })
 })
+
+describe('mock: پیش‌نمایش (قرارداد ۲.۲)', () => {
+  const publicPdf = '00000000-0000-4000-8000-000000000001'
+  const publicEpub = '00000000-0000-4000-8000-000000000003'
+  const subscriptionId = '00000000-0000-4000-8000-000000000007'
+  const restrictedId = '00000000-0000-4000-8000-000000000010'
+  const confidentialId = '00000000-0000-4000-8000-000000000012'
+
+  it('مهمان: منبع عمومی؛ تعداد صفحه فقط برای PDF', async () => {
+    const pdf = await mock.previewResourceFile(publicPdf, {})
+    expect(pdf.blob.type).toBe('application/pdf')
+    expect(pdf).toMatchObject({ pages: 1, totalPages: 1 })
+
+    const epub = await mock.previewResourceFile(publicEpub, {})
+    expect(epub.blob.type).toBe('application/epub+zip')
+    expect(epub).toMatchObject({ pages: null, totalPages: null })
+  })
+
+  it('اشتراکی بدون اشتراک: پیش‌نمایش دارد ولی read ندارد', async () => {
+    await loginAs('user', 'user1234')
+    try {
+      expect((await mock.previewResourceFile(subscriptionId, {})).blob.type).toBe('application/pdf')
+      expect((await blobFailure(() => mock.readResourceFile(subscriptionId, {}))).status).toBe(403)
+    } finally {
+      clearTokens()
+    }
+  })
+
+  it('فقط view_info: دیده می‌شود ولی پیش‌نمایش 403 است', async () => {
+    await loginAs('subscriber_demo', 'demo1234')
+    try {
+      const error = await blobFailure(() => mock.previewResourceFile(confidentialId, {}))
+      expect(error).toMatchObject({ status: 403, code: 'forbidden' })
+    } finally {
+      clearTokens()
+    }
+  })
+
+  it('نادیدنی 404، فایل غیرعددی 400 و توکن نامعتبر 401', async () => {
+    expect((await blobFailure(() => mock.previewResourceFile(restrictedId, {}))).status).toBe(404)
+    expect((await blobFailure(() => mock.previewResourceFile(publicPdf, { file: 'abc' }))).status).toBe(400)
+    setTokens({ access: 'bad-token' })
+    try {
+      expect((await blobFailure(() => mock.previewResourceFile(publicPdf, {}))).status).toBe(401)
+    } finally {
+      clearTokens()
+    }
+  })
+})

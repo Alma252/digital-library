@@ -492,7 +492,7 @@ export default function Grants() {
             </select>
             {fieldErrors.operation && <p className="field__error">{fieldErrors.operation}</p>}
             {form.operation === 'preview' && (
-              <p className="field__hint">مجوز پیش‌نمایش ذخیره می‌شود، ولی در این نسخه اثری ندارد.</p>
+              <p className="field__hint">مجوز پیش‌نمایش فقط بخشی از فایل را نشان می‌دهد و اجازه‌ی مطالعه یا دانلود نمی‌دهد.</p>
             )}
           </div>
 

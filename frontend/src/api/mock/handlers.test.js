@@ -193,7 +193,7 @@ describe('mock: جزئیات منبع', () => {
   it('شکل پاسخ شامل permissions، files و categories است', async () => {
     const { results } = await mock.listResources({})
     const detail = await mock.getResource(results[0].id)
-    expect(detail.permissions).toEqual({ preview: false, read: true, download: true })
+    expect(detail.permissions).toEqual({ preview: true, read: true, download: true })
     expect(detail.files[0]).toMatchObject({ processing_status: 'ready' })
     expect(Array.isArray(detail.categories)).toBe(true)
     expect(detail).not.toHaveProperty('category')
@@ -211,7 +211,7 @@ describe('mock: جزئیات منبع', () => {
     await loginAs('user', 'user1234')
     const detail = await mock.getResource('00000000-0000-4000-8000-000000000010')
     expect(detail.access_status).toBe('partial')
-    expect(detail.permissions).toEqual({ preview: false, read: true, download: false })
+    expect(detail.permissions).toEqual({ preview: true, read: true, download: false })
     clearTokens()
   })
 
@@ -225,7 +225,7 @@ describe('mock: جزئیات منبع', () => {
     await loginAs('user', 'user1234')
     const detail = await mock.getResource('00000000-0000-4000-8000-000000000007')
     expect(detail.access_status).toBe('none')
-    expect(detail.permissions).toEqual({ preview: false, read: false, download: false })
+    expect(detail.permissions).toEqual({ preview: true, read: false, download: false })
     clearTokens()
   })
 
@@ -753,7 +753,7 @@ describe('mock: شبیه‌سازی مجوز و اشتراک برای access_sta
     await loginAs('subscriber_demo', 'demo1234')
     const detail = await mock.getResource(subscriptionId)
     expect(detail.access_status).toBe('full')
-    expect(detail.permissions).toEqual({ preview: false, read: true, download: true })
+    expect(detail.permissions).toEqual({ preview: true, read: true, download: true })
     clearTokens()
   })
 
@@ -769,7 +769,7 @@ describe('mock: شبیه‌سازی مجوز و اشتراک برای access_sta
     await loginAs('restricted_demo', 'demo1234')
     const detail = await mock.getResource(confidentialId)
     expect(detail.access_status).toBe('partial')
-    expect(detail.permissions).toEqual({ preview: false, read: true, download: false })
+    expect(detail.permissions).toEqual({ preview: true, read: true, download: false })
     clearTokens()
   })
 
@@ -777,7 +777,7 @@ describe('mock: شبیه‌سازی مجوز و اشتراک برای access_sta
     await loginAs('restricted_demo', 'demo1234')
     const detail = await mock.getResource(subscriptionId)
     expect(detail.access_status).toBe('none')
-    expect(detail.permissions).toEqual({ preview: false, read: false, download: false })
+    expect(detail.permissions).toEqual({ preview: true, read: false, download: false })
     clearTokens()
   })
 
@@ -785,7 +785,7 @@ describe('mock: شبیه‌سازی مجوز و اشتراک برای access_sta
     await loginAs('restricted_demo', 'demo1234')
     const detail = await mock.getResource('00000000-0000-4000-8000-000000000025')
     expect(detail.access_status).toBe('full')
-    expect(detail.permissions).toEqual({ preview: false, read: true, download: true })
+    expect(detail.permissions).toEqual({ preview: true, read: true, download: true })
     clearTokens()
   })
 
@@ -800,7 +800,7 @@ describe('mock: شبیه‌سازی مجوز و اشتراک برای access_sta
     await loginAs('subscriber_demo', 'demo1234')
     const detail = await mock.getResource('00000000-0000-4000-8000-000000000010')
     expect(detail.access_status).toBe('partial')
-    expect(detail.permissions).toEqual({ preview: false, read: true, download: false })
+    expect(detail.permissions).toEqual({ preview: true, read: true, download: false })
     clearTokens()
 
     // کاربری که عضو آن گروه نیست، همان منبع را نمی‌بیند
@@ -825,7 +825,7 @@ describe('mock: شبیه‌سازی مجوز و اشتراک برای access_sta
       // منبع اشتراکی دیده می‌شود ولی چون اشتراک پوشش‌دهنده منقضی است، دسترسی none می‌شود
       const detail = await mock.getResource('00000000-0000-4000-8000-000000000007')
       expect(detail.access_status).toBe('none')
-      expect(detail.permissions).toEqual({ preview: false, read: false, download: false })
+      expect(detail.permissions).toEqual({ preview: true, read: false, download: false })
     } finally {
       subscriptions.splice(subscriptions.indexOf(expired), 1)
       clearTokens()

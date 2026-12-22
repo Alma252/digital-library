@@ -174,12 +174,12 @@ export default function ResourceDetail() {
     const effectiveFileId = selectedFile?.id ?? null
 
     async function runAction(key) {
-      if (key === 'preview' || actionLoading) return
+      if (actionLoading) return
       setNotice('')
       setActionError('')
-      if (key === 'read') {
+      if (key === 'read' || key === 'preview') {
         const query = effectiveFileId != null ? `?file=${encodeURIComponent(effectiveFileId)}` : ''
-        navigate(`/resources/${id}/read${query}`)
+        navigate(`/resources/${id}/${key}${query}`)
         return
       }
       if (key === 'download') {

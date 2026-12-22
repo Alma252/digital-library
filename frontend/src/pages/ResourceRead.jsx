@@ -4,13 +4,14 @@ import ePub from 'epubjs'
 import StateMessage from '../components/StateMessage.jsx'
 import { useAuth } from '../context/useAuth.js'
 import useResource from '../hooks/useResource.js'
-import { readResourceFile } from '../api/files.js'
+import { previewResourceFile, readResourceFile } from '../api/files.js'
+import { faNumber } from '../utils/format.js'
 import { fileErrorMessage, parseFileError } from '../utils/errors.js'
 import { FILE_TYPE_LABELS, label } from '../utils/labels.js'
 import '../components/forms.css'
 import '../components/resource-detail.css'
 
-function EpubReader({ url }) {
+function EpubReader({ url, ariaLabel }) {
   const containerRef = useRef(null)
   const renditionRef = useRef(null)
   const [ready, setReady] = useState(false)
@@ -74,7 +75,7 @@ function EpubReader({ url }) {
   }
 
   return (
-    <section className="reader__epub" aria-label="مطالعه کتاب">
+    <section className="reader__epub" aria-label={ariaLabel}>
       <div className="reader__controls">
         <button type="button" className="btn btn--secondary btn--sm" onClick={() => turn('next')}>
           صفحه بعد
@@ -89,7 +90,8 @@ function EpubReader({ url }) {
   )
 }
 
-export default function ResourceRead() {
+// صفحه‌ی مطالعه؛ با preview همان نمایشگر، فقط بخش پیش‌نمایشی را از سرور می‌گیرد.
+export default function ResourceRead({ preview = false }) {
   const { id } = useParams()
   const { isAuthenticated } = useAuth()
   const [searchParams, setSearchParams] = useSearchParams()
@@ -103,17 +105,20 @@ export default function ResourceRead() {
   const fileParam = searchParams.has('file') ? searchParams.get('file') : undefined
   const [attempt, setAttempt] = useState(0)
   const [fileState, setFileState] = useState({ key: null, status: 'loading', blob: null, url: '', error: null })
-  const currentKey = `${id}|${fileParam ?? ''}|${attempt}`
+  const currentKey = `${preview}|${id}|${fileParam ?? ''}|${attempt}`
 
   useEffect(() => {
     if (resourceStatus !== 'success') return undefined
     let ignore = false
     let createdUrl = ''
-    readResourceFile(id, fileParam)
-      .then((blob) => {
+    const request = preview
+      ? previewResourceFile(id, fileParam)
+      : readResourceFile(id, fileParam).then((blob) => ({ blob }))
+    request
+      .then(({ blob, pages, totalPages }) => {
         if (ignore) return
         createdUrl = URL.createObjectURL(blob)
-        setFileState({ key: currentKey, status: 'success', blob, url: createdUrl, error: null })
+        setFileState({ key: currentKey, status: 'success', blob, url: createdUrl, pages, totalPages, error: null })
       })
       .catch(async (error) => {
         const parsed = await parseFileError(error)
@@ -123,13 +128,15 @@ export default function ResourceRead() {
       ignore = true
       if (createdUrl) URL.revokeObjectURL(createdUrl)
     }
-  }, [resourceStatus, id, fileParam, currentKey])
+  }, [resourceStatus, id, fileParam, currentKey, preview])
 
   const fileSettled = fileState.key === currentKey
   const fileStatus = fileSettled ? fileState.status : 'loading'
   const fileError = fileSettled ? fileState.error : null
   const blob = fileSettled ? fileState.blob : null
   const objectUrl = fileSettled ? fileState.url : ''
+  const previewPages = fileSettled ? fileState.pages : null
+  const previewTotalPages = fileSettled ? fileState.totalPages : null
 
   const backToDetail = (
     <Link to={`/resources/${id}`} className="detail__back">
@@ -235,7 +242,8 @@ export default function ResourceRead() {
       {fileStatus === 'error' && fileError && (
         <StateMessage
           tone="error"
-          title={fileErrorMessage(fileError)}
+          // preview_unavailable هم ۴۰۴ است ولی ربطی به مجوز یا نبودن منبع ندارد
+          title={fileError.code === 'preview_unavailable' ? fileError.message : fileErrorMessage(fileError)}
           action={
             canRetry ? (
               <button
@@ -254,20 +262,29 @@ export default function ResourceRead() {
         </StateMessage>
       )}
 
+      {preview && fileStatus === 'success' && (
+        <p className="reader__hint">
+          پیش‌نمایش: این فقط بخشی از فایل است.
+          {previewPages && previewTotalPages
+            ? ` (${faNumber(previewPages)} صفحه از ${faNumber(previewTotalPages)} صفحه)`
+            : null}
+        </p>
+      )}
+
       {fileStatus === 'success' && blob && (
         fileType === 'epub' ? (
           objectUrl ? (
-            <EpubReader url={objectUrl} />
+            <EpubReader url={objectUrl} ariaLabel={preview ? 'پیش‌نمایش کتاب' : 'مطالعه کتاب'} />
           ) : (
             <p role="status">در حال آماده‌سازی کتاب…</p>
           )
         ) : (
-          <section className="reader__pdf" aria-label="مطالعه فایل">
+          <section className="reader__pdf" aria-label={preview ? 'پیش‌نمایش فایل' : 'مطالعه فایل'}>
             {objectUrl ? (
               <>
                 <iframe
                   className="reader__frame"
-                  title={`مطالعه ${selectedFile?.original_name || resource.title}`}
+                  title={`${preview ? 'پیش‌نمایش' : 'مطالعه'} ${selectedFile?.original_name || resource.title}`}
                   src={objectUrl}
                 />
                 <p className="reader__hint">
