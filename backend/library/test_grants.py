@@ -185,7 +185,7 @@ class GrantRevokeTests(GrantTestBase):
         detail = reader.get(f"/api/resources/{self.resource.pk}/")
         self.assertEqual(detail.status_code, 200)
         self.assertEqual(
-            detail.data["permissions"], {"preview": False, "read": True, "download": False})
+            detail.data["permissions"], {"preview": True, "read": True, "download": False})
         self.assertEqual(detail.data["access_status"], "partial")
 
     def test_revocation_applies_on_the_very_next_request(self):

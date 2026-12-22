@@ -4,14 +4,16 @@ from pathlib import Path
 from urllib.parse import quote
 
 from django.conf import settings
-from django.http import FileResponse
-from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
+from django.http import FileResponse, HttpResponse
+from rest_framework.exceptions import APIException, NotFound, PermissionDenied, ValidationError
 from rest_framework.negotiation import BaseContentNegotiation
 from rest_framework.permissions import AllowAny
+from rest_framework.throttling import SimpleRateThrottle
 from rest_framework.views import APIView
 
 from .access import get_access_context
 from .models import AccessGrant, FileVersion, Resource, UsageEvent
+from .previews import PreviewError, build_preview
 
 logger = logging.getLogger(__name__)
 Op = AccessGrant.Operation
@@ -102,7 +104,7 @@ class ResourceFileView(APIView):
     content_negotiation_class = IgnoreClientContentNegotiation
     http_method_names = ["get", "options"]  # HEAD عمداً نه: رویداد استفاده دو بار ثبت می‌شد
 
-    operation = None  # preview هیچ عملیاتی ندارد
+    operation = None  # هر زیرکلاس عملیات خودش را تعیین می‌کند
     event_kind = ""
     inline = True
 
@@ -160,7 +162,48 @@ class ResourceDownloadView(ResourceFileView):
     inline = False
 
 
-class ResourcePreviewView(ResourceFileView):
-    """در این نسخه برای همه ممنوع است (۴۰۴ اگر منبع دیده نمی‌شود، وگرنه ۴۰۳)."""
+class PreviewUnavailable(APIException):
+    status_code = 404
+    default_code = "preview_unavailable"
+    default_detail = "پیش‌نمایش این فایل در دسترس نیست."
 
-    operation = None
+
+class ResourcePreviewThrottle(SimpleRateThrottle):
+    scope = "resource_preview"
+
+    def get_rate(self):
+        return settings.RESOURCE_PREVIEW_THROTTLE_RATE
+
+    def get_cache_key(self, request, view):
+        user = request.user
+        ident = user.pk if user and user.is_authenticated else self.get_ident(request)
+        return self.cache_format % {"scope": self.scope, "ident": ident}
+
+
+class ResourcePreviewView(ResourceFileView):
+    """بخش کوچکی از فایل جاری (قرارداد ۲.۲). رویداد استفاده نمی‌سازد."""
+
+    operation = Op.PREVIEW
+    throttle_classes = [ResourcePreviewThrottle]
+
+    def deliver(self, request, resource):
+        version = pick_version(resource, request.query_params.get("file"))
+        if version is None:
+            raise NotFound()
+        path = resolve_stored_path(version)
+        if path is None:
+            raise NotFound()
+        try:
+            preview = build_preview(path, version.file.file_type)
+        except PreviewError:
+            logger.warning("Preview could not be built", exc_info=True)
+            raise PreviewUnavailable()
+        response = HttpResponse(preview.content, content_type=preview.content_type)
+        response["Content-Disposition"] = content_disposition(True, "preview-" + safe_file_name(version))
+        response["Content-Length"] = str(len(preview.content))
+        response["Cache-Control"] = "private, no-store"
+        response["X-Content-Type-Options"] = "nosniff"
+        if preview.pages is not None:
+            response["X-Preview-Pages"] = str(preview.pages)
+            response["X-Preview-Total-Pages"] = str(preview.total_pages)
+        return response
