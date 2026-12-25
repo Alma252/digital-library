@@ -17,6 +17,14 @@ from .delivery_views import ResourceDownloadView, ResourcePreviewView, ResourceR
 from .reports_views import report_overview, report_top_resources
 from .suggest_views import resource_suggest
 from .bulk_import import bulk_resources, bulk_template
+from .saved_search_views import (
+    SavedSearchCollectionView, SavedSearchDetailView, SavedSearchRunView,
+)
+from .account_views import (
+    AccountActivityView, DashboardView, FavoriteDetailView, FavoriteListView,
+    PersonalListCollectionView, PersonalListDetailView, PersonalListResourceView,
+    PersonalListResourcesView, ReadStatsView, ReadingDetailView, ReadingListView,
+)
 
 
 
@@ -65,4 +73,22 @@ urlpatterns = [
     ),
     path("reports/overview/", report_overview, name="report-overview"),
     path("reports/top-resources/", report_top_resources, name="report-top-resources"),
+    path("me/favorites/", FavoriteListView.as_view(), name="me-favorites"),
+    path("me/favorites/<uuid:resource_id>/", FavoriteDetailView.as_view(), name="me-favorite"),
+    path("me/reading/", ReadingListView.as_view(), name="me-reading"),
+    path("me/reading/<uuid:resource_id>/", ReadingDetailView.as_view(), name="me-reading-detail"),
+    path("me/lists/", PersonalListCollectionView.as_view(), name="me-lists"),
+    path("me/lists/<int:list_id>/", PersonalListDetailView.as_view(), name="me-list"),
+    path("me/lists/<int:list_id>/resources/", PersonalListResourcesView.as_view(), name="me-list-resources"),
+    path(
+        "me/lists/<int:list_id>/resources/<uuid:resource_id>/",
+        PersonalListResourceView.as_view(),
+        name="me-list-resource",
+    ),
+    path("me/dashboard/", DashboardView.as_view(), name="me-dashboard"),
+    path("me/stats/reads/", ReadStatsView.as_view(), name="me-read-stats"),
+    path("me/activity/", AccountActivityView.as_view(), name="me-activity"),
+    path("me/saved-searches/", SavedSearchCollectionView.as_view(), name="me-saved-searches"),
+    path("me/saved-searches/<int:search_id>/", SavedSearchDetailView.as_view(), name="me-saved-search"),
+    path("me/saved-searches/<int:search_id>/run/", SavedSearchRunView.as_view(), name="me-saved-search-run"),
 ]

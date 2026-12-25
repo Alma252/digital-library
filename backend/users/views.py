@@ -12,6 +12,7 @@ from .serializers import (
     ChangePasswordSerializer,
     LoginSerializer,
     MeSerializer,
+    MeUpdateSerializer,
     RegisterResponseSerializer,
     RegisterSerializer,
 )
@@ -80,4 +81,11 @@ class MeView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
+        return Response(MeSerializer(request.user).data)
+
+    def patch(self, request):
+        serializer = MeUpdateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        request.user.display_name = serializer.validated_data["display_name"]
+        request.user.save(update_fields=["display_name"])
         return Response(MeSerializer(request.user).data)

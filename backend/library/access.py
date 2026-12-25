@@ -222,6 +222,11 @@ def manageable_filter_q(user):
     return ~Exists(scope) | Q(created_by_id=user.pk) | in_scope
 
 
+def visible_resources(ctx):
+    """منابعی که can_see برای این کاربر درست است. فهرست‌های حساب شخصی از همین کوئری می‌آیند."""
+    return Resource.objects.filter(is_deleted=False).filter(listing_q(ctx)).distinct()
+
+
 def listing_q(ctx):
     """شرط فیلتر فهرست: منابع مدیریت‌شدنی (هر وضعیتی) و منابع منتشرشده‌ی قابل‌دیدن."""
     if ctx.is_staff:
