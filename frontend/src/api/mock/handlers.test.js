@@ -77,6 +77,32 @@ describe('mock: فهرست منابع (مطابق قرارداد)', () => {
     expect((await failure(() => mock.listResources({ page: 4 }))).status).toBe(404)
   })
 
+  it('محبوب‌ها اول با مطالعه موفق و بعد با مشاهده صفحه مرتب می‌شوند', async () => {
+    const data = await mock.listPopularResources({ page_size: 50 })
+    expect(data.results.map((item) => item.title)).toEqual([
+      'تاریخ معاصر ایران',
+      'فلسفه علم برای همه',
+      'مبانی مهندسی نرم‌افزار',
+      'شعر و جامعه در قرن بیستم',
+    ])
+    expect(data.results.every((item) => item.access_policy === 'public' && item.status === 'published')).toBe(true)
+    expect(data.results.some((item) => item.title === 'نقد ادبی معاصر')).toBe(false)
+  })
+
+  it('کاربر واردشده منبع ثبت‌نامی و اشتراکی دیدنی را هم در محبوب‌ها می‌بیند', async () => {
+    await loginAs('user', 'user1234')
+    const titles = (await mock.listPopularResources({ page_size: 50 })).results.map((item) => item.title)
+    expect(titles[0]).toBe('تاریخ معاصر ایران')
+    expect(titles).toContain('پایگاه داده‌ها: از صفر تا صد')
+    expect(titles).toContain('ریاضیات گسسته')
+    expect(titles).not.toContain('نقد ادبی معاصر')
+    clearTokens()
+  })
+
+  it('صفحه نامعتبر محبوب‌ها 404 است', async () => {
+    expect((await failure(() => mock.listPopularResources({ page: 9 }))).status).toBe(404)
+  })
+
   it('page_size پیش‌فرض ۱۰ و حداکثر ۵۰ است', async () => {
     expect((await mock.listResources({ page_size: 500 })).page_size).toBe(50)
     expect((await mock.listResources({ page_size: 5 })).results).toHaveLength(5)

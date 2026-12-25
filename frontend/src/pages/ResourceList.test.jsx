@@ -167,3 +167,20 @@ describe('جست‌وجوی پیشرفته (F3)', () => {
     expect(where()).toBe('/?calendar=gregorian&year_from=2019&year_to=2019')
   })
 })
+
+describe('کتاب‌های محبوب', () => {
+  it('ردیف محبوب با پرمطالعه‌ترین کتاب شروع می‌شود و مشاهده همه فهرست محبوب را باز می‌کند', async () => {
+    renderList()
+    const popular = await screen.findByRole('heading', { name: 'کتاب‌های محبوب و پرطرفدار' })
+    const shelf = popular.closest('section')
+    expect(within(shelf).getAllByRole('link', { name: /تاریخ معاصر ایران/ }).length).toBeGreaterThan(0)
+    expect(within(shelf).getByRole('link', { name: 'مشاهده‌ی همه ←' })).toHaveAttribute('href', '/?popular=1')
+
+    await userEvent.click(within(shelf).getByRole('link', { name: 'مشاهده‌ی همه ←' }))
+    expect(await screen.findByRole('heading', { name: 'کتاب‌های محبوب و پرطرفدار', level: 2 })).toBeInTheDocument()
+    expect(where()).toBe('/?popular=1')
+    await screen.findByText('۴ منبع')
+    expect(screen.getByText('مرتب‌شده بر اساس مطالعهٔ موفق، و در صورت تساوی مشاهدهٔ صفحه.')).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'تازه‌ترین منابع' })).not.toBeInTheDocument()
+  })
+})

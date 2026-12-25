@@ -398,6 +398,38 @@ export async function listResources(params = {}) {
   }
 }
 
+export async function listPopularResources(params = {}) {
+  await delay()
+
+  const user = currentUser()
+  const counts = new Map()
+  for (const event of usageEvents) {
+    if (!event.success || (event.kind !== 'read' && event.kind !== 'page_view')) continue
+    const row = counts.get(event.resource_id) || { reads: 0, views: 0 }
+    if (event.kind === 'read') row.reads += 1
+    else row.views += 1
+    counts.set(event.resource_id, row)
+  }
+
+  const ranked = resources
+    .filter((resource) => canSee(resource, user))
+    .map((resource) => ({ resource, ...(counts.get(resource.id) || { reads: 0, views: 0 }) }))
+    .filter((row) => row.reads > 0 || row.views > 0)
+    .sort(
+      (left, right) =>
+        right.reads - left.reads ||
+        right.views - left.views ||
+        String(left.resource.id).localeCompare(String(right.resource.id)),
+    )
+    .map((row) => row.resource)
+
+  const page = paginate(ranked, params, '/resources/popular/')
+  return {
+    ...page,
+    results: page.results.map((resource) => toListItem(resource, user)),
+  }
+}
+
 export async function getResource(id) {
   await delay(300)
 

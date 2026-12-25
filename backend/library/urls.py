@@ -15,6 +15,7 @@ from .panel_views import PanelResourceList
 from .taxonomy_views import CategoryPanelViewSet, TagLookupViewSet, TagPanelViewSet
 from .delivery_views import ResourceDownloadView, ResourcePreviewView, ResourceReadView
 from .reports_views import report_overview, report_top_resources
+from .popular_views import PopularResourceList
 from .suggest_views import resource_suggest
 from .bulk_import import bulk_resources, bulk_template
 from .saved_search_views import (
@@ -45,6 +46,7 @@ urlpatterns = [
     path("resources/bulk/", bulk_resources, name="resource-bulk"),
     path("resources/bulk/template/", bulk_template, name="resource-bulk-template"),
     path("resources/suggest/", resource_suggest, name="resource-suggest"),
+    path("resources/popular/", PopularResourceList.as_view(), name="resource-popular"),
 ] + router.urls + [
     path("resources/<uuid:resource_id>/cover/", ResourceCoverView.as_view(), name="resource-cover"),
     path("panel/resources/", PanelResourceList.as_view(), name="panel-resource-list"),

@@ -14,6 +14,7 @@ import useCategories from '../hooks/useCategories.js'
 import { faNumber } from '../utils/format.js'
 import { FILTER_KEYS, buildResourceParams } from '../utils/searchParams.js'
 import { createSavedSearch } from '../api/account.js'
+import { listPopularResources, listResources } from '../api/resources.js'
 import { parseApiError } from '../utils/errors.js'
 import '../components/resource-list.css'
 import './account.css'
@@ -119,19 +120,24 @@ export default function ResourceList() {
     ...Object.fromEntries(FILTER_KEYS.map((key) => [key, searchParams.get(key) || ''])),
     category: searchParams.getAll('category').filter(Boolean), // چندمقداری: ?category=1&category=2
   }
-  const hasFilters = FILTER_KEYS.some((key) => filters[key]) || filters.category.length > 0
+  const catalogFilters = FILTER_KEYS.some((key) => filters[key]) || filters.category.length > 0
+  const popularView = searchParams.get('popular') === '1' && !catalogFilters
+  const hasFilters = catalogFilters || popularView
 
   // ساخت پارامترهای معتبر درخواست و پیام‌های خطای فیلترها (بخش ۷ قرارداد)
   const { params, errors } = buildResourceParams(searchParams)
+  const listParams = popularView ? (page > 1 ? { page } : {}) : params
+  const listFetcher = popularView ? listPopularResources : listResources
 
-  const { status, data, error, reload } = useResourceList(params)
+  const { status, data, error, reload } = useResourceList(listParams, listFetcher)
   const MIN_SHELF_ITEMS = 4
   // قفسه‌ها همراه دسته‌ها شروع می‌شوند (نه بعد از رسیدن فهرست) تا همه با هم بیایند
   const shelves = useShelves(categories, !hasFilters && categoriesLoaded)
   const shelvesPending = !hasFilters && (!categoriesLoaded || shelves.some((shelf) => shelf.status === 'loading'))
-  const visibleShelves = shelves.filter(
-    (shelf) => shelf.status === 'loading' || shelf.items.length >= MIN_SHELF_ITEMS,
-  )
+  const visibleShelves = shelves.filter((shelf) => {
+    if (shelf.key === 'popular') return shelf.status === 'loading' || shelf.items.length > 0
+    return shelf.status === 'loading' || shelf.items.length >= MIN_SHELF_ITEMS
+  })
 
   const update = useCallback(
     (changes, options) => {
@@ -151,6 +157,7 @@ export default function ResourceList() {
     update({
       ...Object.fromEntries(FILTER_KEYS.map((key) => [key, ''])),
       category: [],
+      popular: '',
       page: '',
     })
   }, [update])
@@ -193,7 +200,18 @@ export default function ResourceList() {
   } else if (!data) {
     content = <ResourceListSkeleton />
   } else if (data.count === 0) {
-    content = hasFilters ? (
+    content = popularView ? (
+      <StateMessage
+        title="هنوز کتاب محبوبی برای نمایش نیست"
+        action={
+          <button type="button" className="btn btn--secondary btn--sm" onClick={clearFilters}>
+            بازگشت به فهرست
+          </button>
+        }
+      >
+        وقتی مطالعهٔ موفق یا مشاهدهٔ صفحه ثبت شود، کتاب‌ها اینجا می‌آیند.
+      </StateMessage>
+    ) : hasFilters ? (
       <StateMessage
         title="نتیجه‌ای پیدا نشد"
         action={
@@ -288,7 +306,10 @@ export default function ResourceList() {
         <div className="filtered-summary">
           <ActiveFilters filters={filters} categories={categories} onChange={update} onClear={clearFilters} />
           {summary}
-          {isAuthenticated && Object.keys(errors).length === 0 && (
+          {popularView && (
+            <p className="filters__summary">مرتب‌شده بر اساس مطالعهٔ موفق، و در صورت تساوی مشاهدهٔ صفحه.</p>
+          )}
+          {isAuthenticated && !popularView && Object.keys(errors).length === 0 && (
             <form
               className="account-inline"
               onSubmit={async (event) => {
@@ -328,7 +349,7 @@ export default function ResourceList() {
       <section className="all-resources" id="all-resources" ref={listTopRef} aria-labelledby="all-resources-title">
         <header className="all-resources__header">
           <h2 id="all-resources-title" className="section-title">
-            همه‌ی منابع
+            {popularView ? 'کتاب‌های محبوب و پرطرفدار' : 'همه‌ی منابع'}
           </h2>
           <div className="view-toggle" role="group" aria-label="نمای فهرست منابع">
             <button

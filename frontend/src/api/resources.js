@@ -8,6 +8,10 @@ const data = (request) => request.then((response) => response.data)
 export const listResources = (params) =>
   USE_MOCK ? mock.listResources(params) : data(client.get('/resources/', { params }))
 
+// params: { page, page_size } — ترتیب: مطالعهٔ موفق، سپس مشاهدهٔ صفحه، سپس id
+export const listPopularResources = (params) =>
+  USE_MOCK ? mock.listPopularResources(params) : data(client.get('/resources/popular/', { params }))
+
 // params: { search, status, access_policy, file_type, extraction, deleted, page, page_size }
 // deleted=true فقط برای مدیر است و منابع حذف‌شده را با deleted_at برمی‌گرداند (بخش ۳ قرارداد ۲.۱).
 export const listPanelResources = (params) =>

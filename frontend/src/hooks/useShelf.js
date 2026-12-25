@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { listResources } from '../api/resources.js'
+import { listPopularResources, listResources } from '../api/resources.js'
 
 const SHELF_LIMIT = 10
 
@@ -10,20 +10,31 @@ function shelfItems(data) {
 /**
  * قفسه‌های صفحه‌ی اصلی را به‌صورت موازی می‌گیرد.
  * خطای یک قفسه فقط همان قفسه را پنهان می‌کند و به بقیه کاری ندارد.
+ * محبوب‌ها از GET /resources/popular/ می‌آیند: مطالعهٔ موفق، سپس مشاهدهٔ صفحه.
  */
 export default function useShelves(categories = [], enabled = true) {
   const topCategories = categories.filter((category) => category.parent == null).slice(0, 2)
   const topKey = topCategories.map((category) => `${category.id}:${category.name}`).join('|')
+  const [popular, setPopular] = useState({ status: enabled ? 'loading' : 'idle', items: [] })
   const [latest, setLatest] = useState({ status: enabled ? 'loading' : 'idle', items: [] })
   const [categoryShelves, setCategoryShelves] = useState([])
 
   useEffect(() => {
     if (!enabled) {
+      setPopular({ status: 'idle', items: [] })
       setLatest({ status: 'idle', items: [] })
       return undefined
     }
     let ignore = false
+    setPopular({ status: 'loading', items: [] })
     setLatest({ status: 'loading', items: [] })
+    listPopularResources({ page_size: SHELF_LIMIT })
+      .then((data) => {
+        if (!ignore) setPopular({ status: 'ready', items: shelfItems(data) })
+      })
+      .catch(() => {
+        if (!ignore) setPopular({ status: 'error', items: [] })
+      })
     listResources({ ordering: '-created_at', page_size: SHELF_LIMIT })
       .then((data) => {
         if (!ignore) setLatest({ status: 'ready', items: shelfItems(data) })
@@ -77,6 +88,15 @@ export default function useShelves(categories = [], enabled = true) {
   if (!enabled) return []
 
   const shelves = []
+  if (popular.status === 'loading' || (popular.status === 'ready' && popular.items.length > 0)) {
+    shelves.push({
+      key: 'popular',
+      title: 'کتاب‌های محبوب و پرطرفدار',
+      viewAllTo: '/?popular=1',
+      status: popular.status,
+      items: popular.items,
+    })
+  }
   if (latest.status === 'loading' || (latest.status === 'ready' && latest.items.length > 0)) {
     shelves.push({
       key: 'latest',
