@@ -366,6 +366,23 @@ class PersonalList(models.Model):
         ]
 
 
+class SavedSearch(models.Model):
+    """جست‌وجوی ذخیره‌شده‌ی کاربر. فقط پارامترها نگه داشته می‌شود، نه نتیجه."""
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="saved_searches"
+    )
+    name = models.CharField(max_length=100)
+    name_key = models.CharField(max_length=100)
+    query = models.JSONField(default=dict)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["user", "name_key"], name="unique_saved_search_name"),
+        ]
+
+
 class PersonalListItem(models.Model):
     personal_list = models.ForeignKey(PersonalList, on_delete=models.CASCADE, related_name="items")
     resource = models.ForeignKey(Resource, on_delete=models.CASCADE, related_name="personal_list_items")

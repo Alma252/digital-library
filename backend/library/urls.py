@@ -17,6 +17,9 @@ from .delivery_views import ResourceDownloadView, ResourcePreviewView, ResourceR
 from .reports_views import report_overview, report_top_resources
 from .suggest_views import resource_suggest
 from .bulk_import import bulk_resources, bulk_template
+from .saved_search_views import (
+    SavedSearchCollectionView, SavedSearchDetailView, SavedSearchRunView,
+)
 from .account_views import (
     AccountActivityView, DashboardView, FavoriteDetailView, FavoriteListView,
     PersonalListCollectionView, PersonalListDetailView, PersonalListResourceView,
@@ -85,4 +88,7 @@ urlpatterns = [
     path("me/dashboard/", DashboardView.as_view(), name="me-dashboard"),
     path("me/stats/reads/", ReadStatsView.as_view(), name="me-read-stats"),
     path("me/activity/", AccountActivityView.as_view(), name="me-activity"),
+    path("me/saved-searches/", SavedSearchCollectionView.as_view(), name="me-saved-searches"),
+    path("me/saved-searches/<int:search_id>/", SavedSearchDetailView.as_view(), name="me-saved-search"),
+    path("me/saved-searches/<int:search_id>/run/", SavedSearchRunView.as_view(), name="me-saved-search-run"),
 ]
