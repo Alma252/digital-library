@@ -36,12 +36,12 @@ const KIND_LABELS = { page_view: 'مشاهده صفحه', read: 'مطالعه', 
 
 const NAV = [
   ['dashboard', 'داشبورد', 'dashboard'],
-  ['favorites', 'کتاب‌های ذخیره‌شده', 'heart'],
+  ['favorites', 'علاقه‌مندی‌ها', 'bookmark'],
   ['reading', 'وضعیت مطالعه کتاب', 'book'],
   ['lists', 'فهرست‌های شخصی', 'list'],
   ['stats', 'آمار مطالعه', 'chart'],
   ['searches', 'جست‌وجوهای ذخیره‌شده', 'search'],
-  ['settings', 'تنظیمات حساب', 'gear'],
+  ['settings', 'تنظیمات حساب', 'settings'],
 ]
 
 const LIST_LOOKS = [
@@ -88,10 +88,10 @@ function EmptyState({ icon, action, children }) {
 function BookLink({ item, marked }) {
   return (
     <Link className="dash-book" to={`/resources/${item.id}`}>
-      <ResourceCover id={item.id} title={item.title} image={item.cover_image} />
+      <ResourceCover id={item.id} title={item.title} />
       {marked && (
         <span className="dash-book__badge" aria-hidden="true">
-          <Icon name="bookmark" filled size={14} />
+          <Icon name="heart" filled size={14} />
         </span>
       )}
       <h3 className="dash-book__title" dir="auto">{item.title}</h3>
@@ -356,7 +356,7 @@ export default function Account() {
                     <ul className="dash-stats" aria-label="خلاصه‌ی مطالعه">
                       <StatCard icon="book" tone="violet" label="در حال مطالعه" value={dashboard.reading_count} />
                       <StatCard icon="check" tone="green" label="کتاب‌های مطالعه‌شده" value={dashboard.completed_count} />
-                      <StatCard icon="bookmark" tone="blue" label="کتاب‌های ذخیره‌شده" value={dashboard.favorites_count} />
+                      <StatCard icon="heart" tone="blue" label="علاقه‌مندی‌ها" value={dashboard.favorites_count} />
                       <StatCard icon="list" tone="pink" label="فهرست شخصی" value={dashboard.lists_count} />
                     </ul>
                   )}
@@ -366,8 +366,8 @@ export default function Account() {
                     <section className="dash-panel tone-pink" aria-labelledby="dash-saved-title">
                       <header className="dash-panel__head">
                         <h2 id="dash-saved-title" className="dash-panel__title">
-                          <span className="dash-panel__title-icon"><Icon name="bookmark" size={18} /></span>
-                          کتاب‌های ذخیره‌شده
+                          <span className="dash-panel__title-icon"><Icon name="heart" size={18} /></span>
+                          علاقه‌مندی‌ها
                         </h2>
                         <button type="button" className="dash-panel__more" onClick={() => setView('favorites')}>
                           مشاهده همه
@@ -376,8 +376,8 @@ export default function Account() {
                       </header>
                       <PanelState
                         state={favorites}
-                        empty="کتاب ذخیره‌شده‌ای ندارید."
-                        icon="bookmark"
+                        empty="هنوز کتابی به علاقه‌مندی‌ها اضافه نکرده‌اید."
+                        icon="heart"
                         action={<Link to="/" className="dash-empty__action">مرور کتاب‌ها</Link>}
                       >
                         <ul className="dash-books">
@@ -386,6 +386,16 @@ export default function Account() {
                               <BookLink item={item} marked />
                             </li>
                           ))}
+                          {(favorites.items || []).length > 0 && (favorites.items || []).length < 3 && (
+                            <li>
+                              <Link to="/" className="dash-book dash-book--placeholder">
+                                <span className="dash-book__plus">
+                                  <Icon name="plus" size={22} />
+                                </span>
+                                <span className="dash-book__title">کتاب بیشتری ذخیره کنید</span>
+                              </Link>
+                            </li>
+                          )}
                         </ul>
                       </PanelState>
                     </section>
@@ -419,7 +429,7 @@ export default function Account() {
                       </div>
                       <PanelState
                         state={shelfState}
-                        empty="در این مجموعه منبع دیدنی نیست."
+                        empty="در این مجموعه هنوز منبعی وجود ندارد."
                         icon="book"
                         action={<Link to="/" className="dash-empty__action">مرور کتاب‌ها</Link>}
                       >
@@ -511,8 +521,8 @@ export default function Account() {
 
               {view === 'favorites' && (
                 <section className="dash-panel">
-                  <h2>کتاب‌های ذخیره‌شده</h2>
-                  <PanelState state={favorites} empty="کتاب ذخیره‌شده‌ای ندارید." icon="bookmark">
+                  <h2>علاقه‌مندی‌ها</h2>
+                  <PanelState state={favorites} empty="هنوز کتابی به علاقه‌مندی‌ها اضافه نکرده‌اید." icon="heart">
                     <BookCarousel items={favorites.items || []} marked />
                   </PanelState>
                 </section>

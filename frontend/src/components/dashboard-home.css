@@ -7,8 +7,14 @@
 /* ───── قاب کلی و ستون‌بندی ───── */
 
 body:has(.dash-shell) {
+  --container-wide: var(--container-dash);
   background: var(--dash-bg);
   background-attachment: fixed;
+}
+
+/* پدینگ هدر با پدینگ قاب داشبورد یکی شود تا لبه‌ها روی یک خط بمانند */
+body:has(.dash-shell) .header__inner {
+  padding-inline: var(--space-4);
 }
 
 .dash-wrap {
@@ -507,9 +513,18 @@ body:has(.dash-shell) {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--space-3);
+  align-items: stretch;
   padding: 0;
   margin: 0;
   list-style: none;
+}
+
+.dash-books > li {
+  display: flex;
+}
+
+.dash-books .dash-book {
+  width: 100%;
 }
 
 .dash-book {
@@ -534,12 +549,22 @@ body:has(.dash-shell) {
 }
 
 .dash-book .resource-card__cover {
+  display: grid;
+  place-items: center;
   width: 100%;
   max-width: 104px;
   aspect-ratio: 104 / 146;
   height: auto;
   margin-block-end: var(--space-2);
+  overflow: hidden;
   box-shadow: var(--shadow-1);
+}
+
+.dash-book .resource-card__cover-letter {
+  font-size: 2.5rem;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--on-cover);
 }
 
 .dash-book__title {
@@ -559,10 +584,35 @@ body:has(.dash-shell) {
   color: var(--text-muted);
 }
 
+.dash-book--placeholder {
+  align-content: center;
+  min-height: 100%;
+  color: var(--text-muted);
+  background: transparent;
+  border: 1.5px dashed var(--border-strong);
+}
+
+.dash-book--placeholder:hover {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.dash-book__plus {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-radius: 50%;
+}
+
 .dash-book__badge {
   position: absolute;
   inset-block-start: var(--space-2);
-  inset-inline-end: var(--space-2);
+  inset-inline-end: auto;
+  inset-inline-start: var(--space-2);
   display: grid;
   place-items: center;
   width: 28px;

@@ -85,15 +85,15 @@ export default function ResourcePersonal({ resourceId }) {
           if (favorite) {
             await removeFavorite(resourceId)
             setFavorite(false)
-            setNotice('از کتاب‌های ذخیره‌شده برداشته شد.')
+            setNotice('از علاقه‌مندی‌ها برداشته شد.')
           } else {
             await addFavorite(resourceId)
             setFavorite(true)
-            setNotice('به کتاب‌های ذخیره‌شده اضافه شد.')
+            setNotice('به علاقه‌مندی‌ها اضافه شد.')
           }
         })}
       >
-        {favorite ? 'حذف از ذخیره‌شده‌ها' : 'ذخیره کتاب'}
+        {favorite ? 'حذف از علاقه‌مندی‌ها' : 'افزودن به علاقه‌مندی‌ها'}
       </button>
 
       <label>

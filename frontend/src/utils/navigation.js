@@ -32,7 +32,7 @@ export const MENU_SECTIONS = [
     id: 'account',
     title: 'حساب من',
     items: [
-      { to: '/dashboard/account', label: 'حساب شخصی', description: 'داشبورد، ذخیره‌شده‌ها و اشتراک‌های شما', access: ANYONE },
+      { to: '/dashboard/account', label: 'حساب شخصی', description: 'داشبورد، علاقه‌مندی‌ها و اشتراک‌های شما', access: ANYONE },
       { to: '/change-password', label: 'تغییر رمز', description: 'به‌روزرسانی رمز عبور حساب', access: ANYONE },
     ],
   },
