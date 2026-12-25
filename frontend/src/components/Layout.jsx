@@ -1,12 +1,14 @@
-import { Link, Outlet, useLocation } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useAuth } from '../context/useAuth.js'
 import useTheme from '../hooks/useTheme.js'
-import { canManage, roleLabel } from '../utils/roles.js'
-import { useEffect, useState } from 'react'
+import { canManage } from '../utils/roles.js'
 import TopicMenu from './TopicMenu.jsx'
 import Hero from './Hero.jsx'
 import Footer from './Footer.jsx'
 import BackToTop from './BackToTop.jsx'
+import Icon from './Icon.jsx'
+import UserMenu from './UserMenu.jsx'
 import './layout.css'
 
 const THEME_LABELS = { light: 'روشن', dark: 'تاریک' }
@@ -21,36 +23,13 @@ function BookLogo() {
   )
 }
 
-function ThemeIcon({ dark }) {
-  if (dark) {
-    return (
-      <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false">
-        <path d="M13.5 9.6A5.8 5.8 0 0 1 6.4 2.5a5.8 5.8 0 1 0 7.1 7.1Z" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
-      </svg>
-    )
-  }
-  return (
-    <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false">
-      <circle cx="8" cy="8" r="3" fill="none" stroke="currentColor" strokeWidth="1.4" />
-      <path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1 1.1" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
-    </svg>
-  )
-}
-
-function NavLink({ to, current, children }) {
-  return (
-    <Link to={to} aria-current={current ? 'page' : undefined}>
-      {children}
-    </Link>
-  )
-}
-
 export default function Layout() {
   const { user, logout } = useAuth()
   const { theme, toggle } = useTheme()
-  const { pathname } = useLocation()
+  const { pathname, hash } = useLocation()
   const isHome = pathname === '/'
   const [scrolled, setScrolled] = useState(false)
+  const [menuOpen, setMenuOpen] = useState(false)
 
   useEffect(() => {
     function updateScroll() {
@@ -60,6 +39,31 @@ export default function Layout() {
     window.addEventListener('scroll', updateScroll, { passive: true })
     return () => window.removeEventListener('scroll', updateScroll)
   }, [])
+
+  useEffect(() => {
+    setMenuOpen(false)
+  }, [pathname])
+
+  // لنگر «کتاب‌ها» در SPA خودکار اسکرول نمی‌شود.
+  useEffect(() => {
+    if (!hash) return undefined
+    const id = hash.slice(1)
+    const reduce = Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
+    const scrollToTarget = () => {
+      const target = document.getElementById(id)
+      if (!target) return false
+      target.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' })
+      return true
+    }
+    if (scrollToTarget()) return undefined
+    let tries = 0
+    const timer = window.setInterval(() => {
+      tries += 1
+      if (scrollToTarget() || tries >= 20) window.clearInterval(timer)
+    }, 50)
+    return () => window.clearInterval(timer)
+  }, [hash, pathname])
+
   const nextTheme = theme === 'dark' ? 'light' : 'dark'
 
   return (
@@ -68,64 +72,57 @@ export default function Layout() {
         پرش به محتوای اصلی
       </a>
       <header className={scrolled ? 'header header--scrolled' : 'header'}>
-        <div className="header__inner">
-          <TopicMenu />
-          <Link to="/" className="brand">
-            <span className="brand__mark">
-              <BookLogo />
-            </span>
-            <span className="brand__name">کتابخانه دیجیتال</span>
+        <Link to="/" className="brand">
+          <BookLogo />
+          <span>کتابخانه دیجیتال</span>
+        </Link>
+
+        <nav id="main-nav" className={menuOpen ? 'header__nav header__nav--open' : 'header__nav'} aria-label="منوی اصلی">
+          <NavLink to="/" end className="header__link">
+            <Icon name="home" size={18} />
+            خانه
+          </NavLink>
+          <Link to={{ pathname: '/', hash: '#all-resources' }} className="header__link">
+            کتاب‌ها
           </Link>
-          <nav aria-label="منوی اصلی">
-            <NavLink to="/articles" current={pathname.startsWith('/articles')}>
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                strokeWidth="1.7" strokeLinecap="round" aria-hidden="true" style={{ verticalAlign: 'middle' }}>
-                <rect x="3" y="3" width="18" height="18" rx="3" />
-                <path d="M7 8h4m-4 4h4m-4 4h10M15 8h2v4h-2z" />
-              </svg>{' '}نوشته
+          <TopicMenu />
+          <NavLink to="/articles" className="header__link">
+            نوشته
+          </NavLink>
+          {user && canManage(user) && (
+            <NavLink to="/panel/resources" className="header__link">پنل مدیریت</NavLink>
+          )}
+          {user && (
+            <NavLink to="/dashboard" className="header__link header__link--accent">
+              <Icon name="cap" size={18} />
+              داشبورد
             </NavLink>
-            {user ? (
-              <>
-                <span className="header__user">
-                  {user.username} · {roleLabel(user)}
-                </span>
-                <NavLink to="/dashboard" current={pathname.startsWith('/dashboard')}>
-                  داشبورد
-                </NavLink>
-                {canManage(user) && (
-                  <NavLink to="/panel/resources" current={pathname.startsWith('/panel')}>
-                    پنل مدیریت
-                  </NavLink>
-                )}
-                {canManage(user) && (
-                  <NavLink to="/resources/new" current={pathname === '/resources/new'}>
-                    ثبت منبع
-                  </NavLink>
-                )}
-                <button type="button" className="header__logout" onClick={logout}>
-                  خروج
-                </button>
-              </>
-            ) : (
-              <>
-                <NavLink to="/login" current={pathname === '/login'}>
-                  ورود
-                </NavLink>
-                <NavLink to="/register" current={pathname === '/register'}>
-                  ثبت‌نام
-                </NavLink>
-              </>
-            )}
-            <button
-              type="button"
-              className="header__theme"
-              onClick={toggle}
-              aria-label={`تغییر به پوسته ${THEME_LABELS[nextTheme]}`}
-            >
-              <ThemeIcon dark={nextTheme === 'dark'} />
-              <span>{THEME_LABELS[nextTheme]}</span>
-            </button>
-          </nav>
+          )}
+        </nav>
+
+        <div className="header__end">
+          {user ? (
+            <UserMenu user={user} canCreate={canManage(user)} onLogout={logout} />
+          ) : (
+            <>
+              <Link to="/login" className="header__link">ورود</Link>
+              <Link to="/register" className="header__cta">ثبت‌نام</Link>
+            </>
+          )}
+          <span className="header__divider" aria-hidden="true" />
+          <button type="button" className="header__icon-button" onClick={toggle} aria-label={`تغییر به پوسته ${THEME_LABELS[nextTheme]}`}>
+            <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={20} />
+          </button>
+          <button
+            type="button"
+            className="header__icon-button header__toggle"
+            aria-expanded={menuOpen}
+            aria-controls="main-nav"
+            aria-label={menuOpen ? 'بستن منو' : 'باز کردن منو'}
+            onClick={() => setMenuOpen((value) => !value)}
+          >
+            <Icon name={menuOpen ? 'close' : 'menu'} size={22} />
+          </button>
         </div>
       </header>
       {isHome && <Hero />}

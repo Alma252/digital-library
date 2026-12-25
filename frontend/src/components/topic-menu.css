@@ -1,5 +1,4 @@
-.header__inner > .brand { order: -1; }
-.topics { margin-inline-end: auto; }
+.topics { margin: 0; }
 .topics__toggle, .topics__head button {
   display: inline-flex; gap: 7px; align-items: center; padding: 8px 12px; font: inherit; font-size: .94rem;
   font-weight: 600; border: 0; color: var(--text); background: transparent; cursor: pointer; border-radius: 12px;
@@ -30,10 +29,19 @@
 .topics__group > div a { color: var(--text-muted); }
 .topics__chevron { margin-inline-start: auto; flex: none; }
 .topics__group > div a:hover { color: var(--accent); }
+@media (max-width: 1099px) {
+  .topics { width: 100%; }
+  .topics__toggle { justify-content: flex-start; width: 100%; }
+  .topics__panel {
+    position: static;
+    width: 100%;
+    max-height: 50vh;
+    margin-block-start: 4px;
+    border-radius: var(--radius);
+  }
+}
+
 @media (max-width: 980px) {
-  .header__inner { flex-wrap: wrap; padding-block: 8px; gap: 6px; }
-  .header__inner nav { max-width: 100%; }
-  .topics { margin-inline-end: 0; }
   .topics__toggle { font-size: .86rem; padding-inline: 6px; }
   .topics__head { gap: 3px; }
   .topics__head a { font-size: .8rem; }

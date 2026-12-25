@@ -32,7 +32,9 @@
   --hero-input-text: #1c1b1f;
   --hero-input-placeholder: #77757f;
   --container-wide: 1200px;
-  --container-dash: 1360px;
+  --container-dash: 1560px;
+  --header-gap: clamp(12px, 2vw, 32px);
+  --star: #f5b301;
 
   --footer-bg: #1d1b4b;
   --footer-text: #cfd0ec;
@@ -144,6 +146,7 @@
     --tone-pink-soft: #4a2340;
     --tone-amber: #f0c36a;
     --tone-amber-soft: #43341a;
+    --star: #f0c36a;
   }
 }
 
@@ -192,6 +195,7 @@
   --tone-pink-soft: #4a2340;
   --tone-amber: #f0c36a;
   --tone-amber-soft: #43341a;
+  --star: #f0c36a;
 }
 [data-theme="light"] {
   color-scheme: light;

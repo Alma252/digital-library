@@ -1,0 +1,13 @@
+.avatar {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: var(--avatar-size, 40px);
+  height: var(--avatar-size, 40px);
+  font-size: calc(var(--avatar-size, 40px) * 0.42);
+  font-weight: 800;
+  color: #fff;
+  object-fit: cover;
+  background: linear-gradient(135deg, #6d5bd0, #8b7cf0);
+  border-radius: 50%;
+}

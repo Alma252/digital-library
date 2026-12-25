@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { listCategories } from '../api/resources.js'
 import { buildCategoryTree, expandCategoryIds, flattenCategoryTree } from '../utils/categoryTree.js'
 import { normalizeFa } from '../utils/normalizeFa.js'
+import Icon from './Icon.jsx'
 import './topic-menu.css'
 
 function TopicLink({ node, categories, close }) {
@@ -90,13 +91,14 @@ export default function TopicMenu() {
     }
   }, [open])
   return <div ref={wrapper} className="topics">
-    <button className="topics__toggle" type="button" ref={toggle}
+    <button className="topics__toggle header__link" type="button" ref={toggle}
       aria-expanded={open} aria-controls={open ? 'book-topics' : undefined} onClick={() => setOpen(!open)}>
       <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor"
         strokeWidth="1.7" strokeLinecap="round" aria-hidden="true">
         <path d="M4 5h11M4 12h11M4 19h11M19 5h1M19 12h1M19 19h1" />
       </svg>
       دسته‌بندی‌ها
+      <Icon name="chevronDown" size={16} />
     </button>
     {open && <TopicPanel close={close} />}
   </div>

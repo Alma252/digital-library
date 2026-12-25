@@ -1249,6 +1249,7 @@ img.resource-card__cover {
 }
 
 .all-resources {
+  scroll-margin-top: 88px;
   margin-block: var(--space-7) var(--space-5);
 }
 
