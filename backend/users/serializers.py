@@ -29,10 +29,16 @@ class ChangePasswordSerializer(serializers.Serializer):
 class MeSerializer(serializers.ModelSerializer):
     role = serializers.CharField(source="effective_role", read_only=True)
     subscriptions = serializers.SerializerMethodField()
+    has_avatar = serializers.SerializerMethodField()
 
     class Meta:
         model = User
-        fields = ["id", "username", "email", "role", "subscriptions"]
+        fields = ["id", "username", "email", "role", "subscriptions", "display_name", "has_avatar"]
+
+    def get_has_avatar(self, user):
+        from .avatar_storage import is_avatar_key
+
+        return is_avatar_key(user.avatar)
 
     def get_subscriptions(self, user):
         """فقط اشتراک‌های خود کاربر، تازه‌ترین اول، حداکثر ۱۰ (بخش ۱ قرارداد ۲.۰)."""
@@ -45,6 +51,10 @@ class MeSerializer(serializers.ModelSerializer):
             .order_by("-created_at", "-id")[:10]
         )
         return MeSubscriptionSerializer(queryset, many=True).data
+
+
+class MeUpdateSerializer(serializers.Serializer):
+    display_name = serializers.CharField(allow_blank=True, max_length=50, trim_whitespace=True)
 
 
 class RegisterResponseSerializer(MeSerializer):

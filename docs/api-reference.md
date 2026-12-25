@@ -109,13 +109,22 @@
 ```json
 {
   "id": 7, "username": "ali", "email": "ali@example.com", "role": "user",
+  "display_name": "", "has_avatar": false,
   "subscriptions": [
     { "id": 7, "plan": { "id": 1, "name": "طرح ماهانه" }, "status": "active",
       "start_date": "2026-12-01T00:00:00Z", "end_date": "2026-12-31T00:00:00Z" }
   ]
 }
 ```
-`subscriptions` فقط اشتراک‌های خود کاربر را دارد، تازه‌ترین اول (`created_at` نزولی، سپس `id` نزولی)، حداکثر ۱۰ مورد. `status` وضعیت مؤثر است. کاربر بدون اشتراک، آرایه‌ی خالی می‌گیرد.
+`subscriptions` فقط اشتراک‌های خود کاربر را دارد، تازه‌ترین اول (`created_at` نزولی، سپس `id` نزولی)، حداکثر ۱۰ مورد. `status` وضعیت مؤثر است. کاربر بدون اشتراک، آرایه‌ی خالی می‌گیرد. `display_name` اگر تنظیم نشده باشد `""` است. `has_avatar` فقط وقتی درست است که کلید عکس معتبر باشد.
+
+### PATCH `/api/auth/me/`
+
+بدنه `{ "display_name": "آلما" }`. فقط نام نمایشی عوض می‌شود. فاصله‌ی ابتدا و انتها حذف می‌شود. خالی یعنی پاک‌کردن. بلندتر از ۵۰ نویسه ← **400** زیر `display_name`. پاسخ همان `GET` است.
+
+### GET، PUT و DELETE `/api/auth/me/avatar/`
+
+عکس فقط برای خود کاربر است. `PUT` با فیلد `avatar` تصویر را به WebP تبدیل می‌کند. نوع از محتوا بررسی می‌شود. بزرگ‌تر از ۲ مگابایت ← **413** `file_too_large`. فایل ناسالم ← **400** زیر `avatar`. `GET` تصویر را با `Cache-Control: private, no-store` برمی‌گرداند و اگر عکسی نباشد **404** است. `DELETE` همیشه **204** است.
 
 ---
 
@@ -783,6 +792,26 @@ python manage.py process_extractions --loop     # دائم اجرا؛ توقف �
 - `GET /api/panel/resources/?deleted=true` فقط منابع حذف نرم‌شده را برای مدیر فهرست می‌کند و `deleted_at` را به هر ردیف اضافه می‌کند. فیلترهای موجود از جمله `language`، `category` و `tag` قابل ترکیب‌اند. مقدار `false` یا نبود پارامتر، فهرست عادی را برمی‌گرداند.
 - `DELETE /api/resources/{id}/permanent/` فقط برای مدیر است. بدنهٔ JSON شامل `confirm_title` است که پس از حذف فاصله‌های ابتدا و انتها باید با عنوان منبع یکی باشد. منبع فعال پاسخ `409 not_deleted` و منبع ناموجود پاسخ `404` می‌گیرد.
 - پاسخ موفق `200` با `id`، `removed_files` و `failed_files` است. رکوردها ابتدا حذف می‌شوند. پاک‌کردن فایل‌های دیسک پس از commit انجام می‌شود و فایل مفقود یا غیرقابل‌حذف در `failed_files` شمرده می‌شود. سابقهٔ `resource.purge` شناسه و تعداد فایل‌ها را ثبت می‌کند.
+
+## حساب شخصی (`/api/me/`)
+
+همه نیاز به ورود دارند. منبع نادیدنی **404** است و در فهرست، شمارش و فعالیت نمی‌آید. صفحه‌بندی مثل فهرست منابع است.
+
+| متد | آدرس | پاسخ |
+|---|---|---|
+| GET | `/api/me/favorites/` | منابع علاقه‌مندی دیدنی |
+| PUT / DELETE | `/api/me/favorites/{resource_id}/` | افزودن 200 `{ "favorite": true }`؛ برداشتن 204 |
+| GET | `/api/me/reading/?status=reading` یا `completed` | منابع با همان وضعیت |
+| PUT / DELETE | `/api/me/reading/{resource_id}/` | بدنه `{ "status": "reading" }` یا `completed` |
+| GET / POST | `/api/me/lists/` | فهرست‌های شخصی؛ ساخت 201 |
+| GET / PATCH / DELETE | `/api/me/lists/{id}/` | جزئیات، تغییر نام، حذف فهرست |
+| GET | `/api/me/lists/{id}/resources/` | منابع دیدنی داخل فهرست |
+| PUT / DELETE | `/api/me/lists/{id}/resources/{resource_id}/` | افزودن یا برداشتن منبع |
+| GET | `/api/me/dashboard/` | شمارش‌ها و `reads_this_week` |
+| GET | `/api/me/stats/reads/` | ۷ روز UTC با تعداد `read` موفق |
+| GET | `/api/me/activity/` | `page_view`، `read` و `download` موفق خود کاربر |
+
+نام فهرست بعد از نرمال‌سازی فارسی برای همان کاربر یکتا است. سقف ۵۰ فهرست و ۲۰۰ منبع دیدنی در هر فهرست است. فهرست کاربر دیگر **404** است. حذف فهرست خود منابع را حذف نمی‌کند. `reads_this_week` دانلود و مشاهده‌ی صفحه را نمی‌شمارد.
 
 ## مدل‌های بدون endpoint
 

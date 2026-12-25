@@ -315,6 +315,68 @@ class UsageEvent(models.Model):
         ]
 
 
+class Favorite(models.Model):
+    """علاقه‌مندی کاربر. منبع نادیدنی در پاسخ‌ها نمی‌آید ولی ردیف پاک نمی‌شود."""
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="favorites"
+    )
+    resource = models.ForeignKey(Resource, on_delete=models.CASCADE, related_name="favorites")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["user", "resource"], name="unique_favorite_per_user"),
+        ]
+
+
+class ReadingProgress(models.Model):
+    """وضعیت مطالعه‌ای که خود کاربر انتخاب می‌کند."""
+
+    class Status(models.TextChoices):
+        READING = "reading", "در حال مطالعه"
+        COMPLETED = "completed", "مطالعه‌شده"
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="reading_progress"
+    )
+    resource = models.ForeignKey(Resource, on_delete=models.CASCADE, related_name="reading_progress")
+    status = models.CharField(max_length=12, choices=Status.choices)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["user", "resource"], name="unique_reading_per_user"),
+        ]
+
+
+class PersonalList(models.Model):
+    """فهرست شخصی کاربر. نام ذخیره‌شده عوض نمی‌شود؛ یکتایی روی name_key است."""
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="personal_lists"
+    )
+    name = models.CharField(max_length=100)
+    name_key = models.CharField(max_length=100)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["user", "name_key"], name="unique_personal_list_name"),
+        ]
+
+
+class PersonalListItem(models.Model):
+    personal_list = models.ForeignKey(PersonalList, on_delete=models.CASCADE, related_name="items")
+    resource = models.ForeignKey(Resource, on_delete=models.CASCADE, related_name="personal_list_items")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["personal_list", "resource"], name="unique_personal_list_item"),
+        ]
+
+
 class LibrarianScope(models.Model):
     """محدوده‌ی مدیریت کتابدار: دسته‌های مجاز (با نوادگان). نبودن ردیف یعنی بدون محدودیت."""
 
