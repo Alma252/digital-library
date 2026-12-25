@@ -31,7 +31,7 @@ describe('صفحه حساب و اشتراک (F2)', () => {
 
     expect(await screen.findByRole('heading', { name: /سلام/ })).toBeInTheDocument()
     expect(await screen.findByText('علاقه‌مندی‌ها', { selector: '.dash-stat__label' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'علاقه‌مندی‌ها' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'کتاب‌های موردعلاقه' })).toBeInTheDocument()
     expect((await screen.findAllByText('تاریخ معاصر ایران')).length).toBeGreaterThan(0)
 
     await openSettings()

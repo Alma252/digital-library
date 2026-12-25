@@ -34,14 +34,14 @@
   gap: var(--space-3);
   align-items: center;
   width: 100%;
-  min-height: var(--tap);
-  padding-inline: var(--space-3);
+  min-height: 52px;
+  padding-inline: var(--space-4);
   border: 0;
   border-radius: var(--radius);
   background: transparent;
   color: var(--text);
   font: inherit;
-  font-size: var(--text-sm);
+  font-size: var(--text-base);
   font-weight: 500;
   line-height: 1.4;
   text-align: start;
@@ -56,7 +56,7 @@
 .account-side button.is-active {
   font-weight: 700;
   color: var(--accent);
-  background: var(--accent-soft);
+  background: linear-gradient(90deg, var(--accent-soft), color-mix(in srgb, var(--accent) 16%, var(--accent-soft)));
 }
 
 .account-side__logout {

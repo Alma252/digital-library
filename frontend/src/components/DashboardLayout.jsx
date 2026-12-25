@@ -3,7 +3,7 @@ import RoleMenu from './RoleMenu.jsx'
 import './dashboard.css'
 import './dashboard-home.css'
 
-/** پوسته داشبورد: منوی نقش‌ها و محتوا. بنر فقط روی صفحه حساب شخصی است، چون دکمه ویرایش به state همان صفحه وصل است. */
+/** پوسته پیشخوان و صفحه‌های مدیریت. بنر فقط روی داشبورد شخصی /dashboard/account است. */
 export default function DashboardLayout() {
   return (
     <div className="dash-shell">

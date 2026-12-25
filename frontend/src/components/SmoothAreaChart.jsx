@@ -3,7 +3,6 @@ import { faNumber } from '../utils/format.js'
 import './smooth-chart.css'
 
 const W = 600
-const H = 300
 const PAD = { top: 36, right: 24, bottom: 8, left: 24 }
 
 function smoothPath(points) {
@@ -19,11 +18,12 @@ function smoothPath(points) {
 }
 
 // data: [{ label, value }] به ترتیب زمانی (قدیمی → جدید، چپ به راست)
-export default function SmoothAreaChart({ data, unit = '', ariaLabel = 'نمودار' }) {
+export default function SmoothAreaChart({ data, unit = '', ariaLabel = 'نمودار', aspect = 2 }) {
   const gradientId = `chart-fill-${useId().replace(/:/g, '')}`
   const [active, setActive] = useState(null)
   if (!data || data.length === 0) return null
 
+  const H = Math.round(W / aspect)
   const max = Math.max(1, ...data.map((item) => item.value))
   const innerW = W - PAD.left - PAD.right
   const innerH = H - PAD.top - PAD.bottom
@@ -40,7 +40,7 @@ export default function SmoothAreaChart({ data, unit = '', ariaLabel = 'نمود
 
   return (
     <div className="smooth-chart" role="group" aria-label={ariaLabel}>
-      <svg viewBox={`0 0 ${W} ${H}`} focusable="false">
+      <svg viewBox={`0 0 ${W} ${H}`} style={{ aspectRatio: `${W} / ${H}` }} focusable="false">
         <defs>
           <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" style={{ stopColor: 'var(--accent)', stopOpacity: 0.32 }} />

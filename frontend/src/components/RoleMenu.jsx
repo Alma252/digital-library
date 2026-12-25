@@ -5,7 +5,7 @@ import Icon from './Icon.jsx'
 import './dashboard.css'
 
 const MENU_ICONS = {
-  '/dashboard': 'dashboard',
+  '/dashboard': 'grid',
   '/': 'book',
   '/resources/new': 'pencil',
   '/panel/bulk': 'list',
