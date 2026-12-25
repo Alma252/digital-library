@@ -31,34 +31,29 @@ body:has(.dash-shell) {
     gap: var(--space-5);
   }
 
-  /* صفحه‌ی اصلی داشبورد: منو کنار دو ردیف اول، ردیف‌های بعدی تمام‌عرض زیر منو */
+  /* صفحه‌ی اصلی داشبورد داخل همان گرید دو ستونه می‌ماند تا منو روی کارت‌ها نیفتد */
   .dash--home {
     column-gap: var(--space-5);
     row-gap: var(--space-4);
+    align-items: start;
   }
   .dash--home .dash__content,
   .dash--home .dash-home {
-    display: contents;
-  }
-  .dash--home .dash-menu {
-    grid-row: 1 / span 2;
-    grid-column: 1;
-  }
-  .dash--home .dash-stats,
-  .dash--home .dash-row--top,
-  .dash--home .account-form,
-  .dash--home .dash-skel--stats,
-  .dash--home > .dash__content > .dash-home > .dash-panel__error {
-    grid-column: 2;
-  }
-  .dash--home .dash-row--wide,
-  .dash--home .dash-row--extra {
-    grid-column: 1 / -1;
+    display: grid;
+    gap: var(--space-4);
+    min-width: 0;
+    height: auto;
   }
   .dash--home .dash-stats,
   .dash--home .dash-row {
     margin: 0;
   }
+}
+
+.dash-menu,
+.account-side {
+  position: static;
+  inset-block-start: auto;
 }
 
 /* ───── بنر تمام‌عرض ───── */
@@ -67,36 +62,44 @@ body:has(.dash-shell) {
   position: relative;
   display: flex;
   align-items: center;
+  width: 100%;
+  height: clamp(240px, 17vw, 300px);
   min-height: clamp(240px, 17vw, 300px);
   margin-block-end: var(--space-5);
   overflow: hidden;
   color: #fff;
   background-color: #241f63;
-  background-image: var(--banner-image, none);
-  background-position: center 40%;
-  background-size: cover;
-  border-radius: 0 0 32px 32px;
-  box-shadow: 0 12px 32px rgb(36 28 110 / 22%);
-  isolation: isolate;
+  border-radius: 0;
 }
 
-/* فقط سمت متن (راست) تیره است تا عکس واضح بماند */
-.dash-banner::before {
-  content: "";
+.dash-banner__image {
   position: absolute;
   inset: 0;
-  z-index: -1;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center bottom;
+  opacity: 1;
+  filter: none;
+}
+
+.dash-banner__overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
   pointer-events: none;
   background: linear-gradient(
     to left,
-    rgb(36 28 110 / 90%) 0%,
-    rgb(36 28 110 / 68%) 30%,
-    rgb(36 28 110 / 18%) 62%,
+    rgb(36 28 110 / 46%) 0%,
+    rgb(36 28 110 / 24%) 34%,
+    rgb(36 28 110 / 6%) 64%,
     rgb(36 28 110 / 0%) 100%
   );
 }
 
 .dash-banner__inner {
+  position: relative;
+  z-index: 2;
   display: flex;
   gap: var(--space-6);
   align-items: center;
@@ -170,11 +173,12 @@ body:has(.dash-shell) {
 
 @media (max-width: 560px) {
   .dash-banner {
+    height: auto;
     min-height: 0;
-    border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+    border-radius: 0;
   }
-  .dash-banner::before {
-    background: rgb(36 28 110 / 72%);
+  .dash-banner__overlay {
+    background: rgb(36 28 110 / 42%);
   }
   .dash-banner__inner {
     gap: var(--space-4);
@@ -688,11 +692,11 @@ body:has(.dash-shell) {
 }
 
 .dash-carousel__arrow--prev {
-  inset-inline-start: -8px;
+  inset-inline-start: 0;
 }
 
 .dash-carousel__arrow--next {
-  inset-inline-end: -8px;
+  inset-inline-end: 0;
 }
 
 .dash-carousel__arrow:disabled {
@@ -817,6 +821,13 @@ body:has(.dash-shell) {
     transform var(--dur-fast) var(--ease);
 }
 
+.dash-row--wide,
+.dash-row--extra {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--space-4);
+}
+
 /* ───── واکنش‌گرا ───── */
 
 @media (min-width: 900px) {
@@ -829,9 +840,6 @@ body:has(.dash-shell) {
   .dash-row--top {
     grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
   }
-}
-
-@media (min-width: 1180px) {
   .dash-row--wide {
     grid-template-columns: minmax(0, 5fr) minmax(0, 9fr);
   }
@@ -856,13 +864,6 @@ body:has(.dash-shell) {
   .dash-panel {
     padding: var(--space-4);
   }
-}
-
-.dash-row--wide,
-.dash-row--extra {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: var(--space-4);
 }
 
 .dash-panel__tools {
@@ -1098,13 +1099,32 @@ body:has(.dash-shell) {
   gap: var(--space-4);
   align-items: center;
   justify-content: space-between;
-  min-height: 140px;
+  min-height: 180px;
   padding: var(--space-5) var(--space-6);
   overflow: hidden;
   color: #fff;
-  background: linear-gradient(120deg, #241f63 0%, #3d33a8 55%, #6a58d8 100%);
+  background: #241f63;
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-2);
+}
+
+.dash-promo__image {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 58%;
+  filter: none;
+}
+
+.dash-promo__text {
+  position: relative;
+  z-index: 1;
+  max-width: 16rem;
+  padding: var(--space-2) var(--space-3);
+  background: rgb(18 12 48 / 42%);
+  border-radius: var(--radius);
 }
 
 .dash-promo__text h2 {
@@ -1112,12 +1132,14 @@ body:has(.dash-shell) {
   font-size: var(--text-xl);
   font-weight: 800;
   color: #fff;
+  text-shadow: 0 1px 8px rgb(18 12 48 / 70%);
 }
 
 .dash-promo__text p {
   margin: 0 0 var(--space-3);
   font-size: var(--text-sm);
-  color: rgb(255 255 255 / 85%);
+  color: #fff;
+  text-shadow: 0 1px 8px rgb(18 12 48 / 70%);
 }
 
 .dash-promo__button {
@@ -1138,12 +1160,6 @@ body:has(.dash-shell) {
 
 .dash-promo__button:hover {
   background: rgb(255 255 255 / 24%);
-}
-
-.dash-promo__art {
-  flex: none;
-  width: min(44%, 230px);
-  height: auto;
 }
 
 .dash-skel {
@@ -1182,9 +1198,6 @@ body:has(.dash-shell) {
 }
 
 @media (max-width: 480px) {
-  .dash-promo__art {
-    display: none;
-  }
   .dash-featured {
     flex-direction: column;
     text-align: center;

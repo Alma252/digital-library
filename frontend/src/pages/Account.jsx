@@ -17,7 +17,8 @@ import {
   runSavedSearch,
 } from '../api/account.js'
 import { deleteAvatar, getAvatar, me, updateMe, uploadAvatar } from '../api/auth.js'
-import bannerImage from '../assets/account-banner.jpg'
+import bannerImage from '../assets/account-banner.png'
+import promoImage from '../assets/Enchanted Purple Library Study.png'
 import DashboardBanner from '../components/DashboardBanner.jsx'
 import Icon from '../components/Icon.jsx'
 import ResourceCover from '../components/ResourceCover.jsx'
@@ -38,7 +39,6 @@ import './account.css'
 const KIND_LABELS = { page_view: 'مشاهده صفحه', read: 'مطالعه', download: 'دانلود' }
 
 const NAV = [
-  ['dashboard', 'داشبورد', 'grid'],
   ['favorites', 'علاقه‌مندی‌ها', 'heart'],
   ['reading', 'وضعیت مطالعه کتاب', 'bookmark'],
   ['lists', 'فهرست‌های شخصی', 'list'],
@@ -184,30 +184,6 @@ function PanelState({ state, empty, icon = 'book', action, onRetry, children }) 
   }
   if (state.empty) return <EmptyState icon={icon} action={action}>{empty}</EmptyState>
   return children
-}
-
-function PromoArt() {
-  return (
-    <svg className="dash-promo__art" viewBox="0 0 240 150" aria-hidden="true" focusable="false">
-      <defs>
-        <radialGradient id="dash-promo-glow" cx="50%" cy="60%" r="60%">
-          <stop offset="0" stopColor="#b9a9f5" stopOpacity="0.55" />
-          <stop offset="1" stopColor="#b9a9f5" stopOpacity="0" />
-        </radialGradient>
-        <linearGradient id="dash-promo-page" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#ffffff" />
-          <stop offset="1" stopColor="#e4defb" />
-        </linearGradient>
-      </defs>
-      <ellipse cx="120" cy="95" rx="115" ry="60" fill="url(#dash-promo-glow)" />
-      <rect x="40" y="112" width="160" height="16" rx="4" fill="#3a2f8f" />
-      <rect x="48" y="98" width="144" height="16" rx="4" fill="#5143c7" />
-      <rect x="36" y="84" width="150" height="16" rx="4" fill="#7a68e0" />
-      <path d="M120 78C104 66 76 64 56 70v16c20-6 48-4 64 8Z" fill="url(#dash-promo-page)" />
-      <path d="M120 78c16-12 44-14 64-8v16c-20-6-48-4-64 8Z" fill="url(#dash-promo-page)" />
-      <path d="M120 78v16" stroke="#b9a9f5" strokeWidth="1.5" />
-    </svg>
-  )
 }
 
 /**
@@ -365,22 +341,12 @@ export default function Account() {
   }
 
   const subscriptions = profile?.subscriptions ?? []
-  const shelfItems = shelfTab === 'reading'
-    ? reading.items || []
-    : shelfTab === 'completed'
-      ? completed.items || []
-      : listBooks.items || []
-  const shelfState = shelfTab === 'reading' ? reading : shelfTab === 'completed' ? completed : listBooks
+  const recentTab = shelfTab === 'completed' ? 'completed' : 'reading'
+  const shelfItems = recentTab === 'completed' ? completed.items || [] : reading.items || []
+  const shelfState = recentTab === 'completed' ? completed : reading
   const reloadShelf = () => {
-    if (shelfTab === 'reading') reloadReading()
-    else if (shelfTab === 'completed') reloadCompleted()
-    else {
-      const listId = shelfTab.slice(5)
-      setListBooks({ status: 'loading', items: [] })
-      listPersonalListResources(listId, { page_size: 12 })
-        .then((data) => setListBooks({ status: 'success', items: data.results, empty: data.count === 0 }))
-        .catch((failure) => setListBooks({ status: 'error', items: [], error: parseApiError(failure).message }))
-    }
+    if (recentTab === 'completed') reloadCompleted()
+    else reloadReading()
   }
   const chartData = (stats.days || []).map((day) => ({ label: dayLabel(day.date), value: day.reads }))
   const favoriteItems = favorites.items || []
@@ -570,40 +536,20 @@ export default function Account() {
                         </PanelState>
                       </section>
 
-                      <section className="dash-panel" aria-labelledby="dash-recent-title">
+                      <section className="dash-panel" aria-label="وضعیت مطالعه">
                         <header className="dash-panel__head">
-                          <h2 id="dash-recent-title" className="dash-panel__title">
-                            <span className="dash-panel__title-icon"><Icon name="clock" size={18} /></span>
-                            کتاب‌های اخیر
-                          </h2>
-                          <div className="dash-panel__tools">
-                            <div className="dash-seg" role="group" aria-label="وضعیت مطالعه">
-                              <button type="button" aria-pressed={shelfTab === 'reading'} onClick={() => setShelfTab('reading')}>
-                                در حال مطالعه
-                              </button>
-                              <button type="button" aria-pressed={shelfTab === 'completed'} onClick={() => setShelfTab('completed')}>
-                                مطالعه‌شده
-                              </button>
-                              {(lists.items || []).map((item) => (
-                                <button
-                                  key={item.id}
-                                  type="button"
-                                  aria-pressed={shelfTab === `list:${item.id}`}
-                                  onClick={() => setShelfTab(`list:${item.id}`)}
-                                >
-                                  {item.name}
-                                </button>
-                              ))}
-                            </div>
-                            <button type="button" className="dash-panel__more" onClick={() => setView(shelfTab.startsWith('list:') ? 'lists' : 'reading')}>
-                              مشاهده همه
-                              <Icon name="chevronLeft" size={16} />
+                          <div className="dash-seg" role="group" aria-label="وضعیت مطالعه">
+                            <button type="button" aria-pressed={recentTab === 'reading'} onClick={() => setShelfTab('reading')}>
+                              در حال مطالعه
+                            </button>
+                            <button type="button" aria-pressed={recentTab === 'completed'} onClick={() => setShelfTab('completed')}>
+                              مطالعه‌شده
                             </button>
                           </div>
                         </header>
                         <PanelState
                           state={shelfState}
-                          empty="در این مجموعه هنوز منبعی وجود ندارد."
+                          empty={recentTab === 'completed' ? 'منبع مطالعه‌شده‌ای نیست.' : 'موردی در حال مطالعه نیست.'}
                           icon="book"
                           onRetry={reloadShelf}
                           action={<Link to="/" className="dash-empty__action">مرور کتاب‌ها</Link>}
@@ -619,6 +565,11 @@ export default function Account() {
 
                     <div className="dash-row dash-row--wide">
                       <aside className="dash-promo" aria-labelledby="dash-promo-title">
+                        <img
+                          className="dash-promo__image"
+                          src={promoImage}
+                          alt=""
+                        />
                         <div className="dash-promo__text">
                           <h2 id="dash-promo-title">ادامه مسیر مطالعه...</h2>
                           <p>هر کتاب، یک دنیای جدید است.</p>
@@ -627,7 +578,6 @@ export default function Account() {
                             کتاب‌های پیشنهادی
                           </Link>
                         </div>
-                        <PromoArt />
                       </aside>
 
                       <section className="dash-panel" aria-labelledby="dash-stats-title">

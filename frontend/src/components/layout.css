@@ -22,7 +22,7 @@
   gap: var(--space-4);
   align-items: center;
   width: min(calc(100% - 2 * var(--header-gap)), var(--container-dash));
-  min-height: 68px;
+  min-height: 80px;
   padding: 0 var(--space-5);
   margin: 8px auto;
   background: rgb(255 255 255 / 92%);
@@ -36,7 +36,7 @@
 }
 
 .header--scrolled {
-  min-height: 60px;
+  min-height: 72px;
   box-shadow: 0 10px 28px rgb(61 59 160 / 16%);
 }
 
@@ -185,12 +185,12 @@
 
 .user-menu__button {
   display: inline-flex;
-  gap: var(--space-2);
+  gap: var(--space-3);
   align-items: center;
-  min-height: 48px;
-  padding-inline: var(--space-1) var(--space-2);
+  min-height: 62px;
+  padding-inline: var(--space-2) var(--space-3);
   font: inherit;
-  font-size: var(--text-sm);
+  font-size: var(--text-base);
   font-weight: 600;
   color: var(--text);
   cursor: pointer;
@@ -286,6 +286,24 @@
 
 .container--wide {
   max-width: var(--container-wide);
+}
+
+.home-hero {
+  width: min(calc(100% - 2 * var(--space-4)), 1280px);
+  margin: var(--space-4) auto 0;
+}
+
+.home-main {
+  max-width: 1280px;
+  padding-block-start: var(--space-4);
+}
+
+body:has(.home-main) {
+  background: #f8f7ff;
+}
+
+[data-theme="dark"] body:has(.home-main) {
+  background: var(--bg);
 }
 
 .container--bleed {

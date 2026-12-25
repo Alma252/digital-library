@@ -431,7 +431,7 @@ export default function ResourceFilters({
 
   const advancedFilter = !showStatus && (
     <details className="advanced">
-      <summary className="link-button advanced__summary">جست‌وجوی پیشرفته</summary>
+      <summary className="link-button advanced__summary">جست وجوی پیشرفته</summary>
       <div className="advanced__grid">
         <label className="advanced__check">
           <input
@@ -506,32 +506,6 @@ export default function ResourceFilters({
             value={values.year_to}
             onChange={(event) => onChange({ year_to: event.target.value, page: '' })}
           />
-        </div>
-
-        <div className="field">
-          <label className="field__label" htmlFor="filter-ordering">
-            ترتیب
-          </label>
-          <select
-            id="filter-ordering"
-            className="field__input"
-            value={values.ordering}
-            onChange={(event) => onChange({ ordering: event.target.value, page: '' })}
-          >
-            <option value="">پیش‌فرض</option>
-            {ORDERING_VALUES.map((value) => (
-              <option
-                key={value}
-                value={value}
-                disabled={
-                  (value === 'relevance' && !hasSearch) ||
-                  ((value === 'publication_year' || value === '-publication_year') && !hasCalendar)
-                }
-              >
-                {ORDERING_LABELS[value]}
-              </option>
-            ))}
-          </select>
         </div>
 
         {(errors.calendar || errors.year || errors.yearRange || errors.ordering) && (
@@ -738,6 +712,31 @@ export default function ResourceFilters({
           {categoryFilter}
           {languageFilter}
           {fileTypeFilter}
+          <div className="field">
+            <label className="field__label" htmlFor="filter-ordering">
+              مرتب‌سازی
+            </label>
+            <select
+              id="filter-ordering"
+              className="field__input"
+              value={values.ordering}
+              onChange={(event) => onChange({ ordering: event.target.value, page: '' })}
+            >
+              <option value="">پیش‌فرض</option>
+              {ORDERING_VALUES.map((value) => (
+                <option
+                  key={value}
+                  value={value}
+                  disabled={
+                    (value === 'relevance' && !hasSearch) ||
+                    ((value === 'publication_year' || value === '-publication_year') && !hasCalendar)
+                  }
+                >
+                  {ORDERING_LABELS[value]}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
       )}
 

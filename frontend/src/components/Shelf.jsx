@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import ResourceCover from './ResourceCover.jsx'
+import Icon from './Icon.jsx'
 import { FILE_TYPE_LABELS, label } from '../utils/labels.js'
 import './resource-list.css'
 import './shelf.css'
@@ -22,22 +23,35 @@ function ArrowIcon({ direction }) {
   )
 }
 
-export function ShelfCard({ resource }) {
+export function ShelfCard({ resource, favorite = false, onToggleFavorite }) {
   const location = useLocation()
   const { id, title, authors = [], file_type: fileType, cover_image: coverImage } = resource
   const authorNames = authors.length > 0 ? authors.map((author) => author.name).join('، ') : 'نویسنده نامشخص'
 
   return (
     <li className="shelf-card">
-      <Link className="shelf-card__link" to={`/resources/${id}`} state={{ listSearch: location.search }}>
-        <div className="shelf-card__cover-wrap">
+      <div className="shelf-card__cover-wrap">
+        <Link className="shelf-card__link" to={`/resources/${id}`} state={{ listSearch: location.search }}>
           <ResourceCover id={id} title={title} image={coverImage} className="shelf-card__cover" />
           {fileType && (
             <span className="shelf-card__format" dir="ltr">
               {label(FILE_TYPE_LABELS, fileType)}
             </span>
           )}
-        </div>
+        </Link>
+        {onToggleFavorite && (
+          <button
+            type="button"
+            className={favorite ? 'shelf-card__fav shelf-card__fav--on' : 'shelf-card__fav'}
+            aria-pressed={favorite}
+            aria-label={favorite ? `حذف ${title} از علاقه‌مندی‌ها` : `افزودن ${title} به علاقه‌مندی‌ها`}
+            onClick={() => onToggleFavorite(resource)}
+          >
+            <Icon name="heart" size={16} />
+          </button>
+        )}
+      </div>
+      <Link className="shelf-card__link" to={`/resources/${id}`} state={{ listSearch: location.search }}>
         <h3 className="shelf-card__title" dir="auto">
           {title}
         </h3>
@@ -66,7 +80,7 @@ function ShelfSkeleton() {
 /**
  * یک قفسه‌ی افقی کتاب با اسکرول دکمه‌ای (سازگار با RTL) و اسنپ.
  */
-export default function Shelf({ title, viewAllTo, items = [], status = 'ready' }) {
+export default function Shelf({ title, viewAllTo, items = [], status = 'ready', favoriteIds, onToggleFavorite }) {
   const headingId = useId()
   const rowRef = useRef(null)
   const [canPrev, setCanPrev] = useState(false)
@@ -148,7 +162,12 @@ export default function Shelf({ title, viewAllTo, items = [], status = 'ready' }
           className={`shelf__row${canNext ? ' shelf__row--fade' : ''}`}
         >
           {items.map((resource) => (
-            <ShelfCard key={resource.id} resource={resource} />
+            <ShelfCard
+              key={resource.id}
+              resource={resource}
+              favorite={favoriteIds?.has(resource.id)}
+              onToggleFavorite={onToggleFavorite}
+            />
           ))}
         </ul>
       )}

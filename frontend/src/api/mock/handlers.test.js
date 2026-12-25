@@ -44,6 +44,9 @@ describe('mock: فهرست منابع (مطابق قرارداد)', () => {
     expect(Object.keys(data.results[0]).sort()).toEqual(
       ['access_policy', 'access_status', 'authors', 'calendar', 'categories', 'cover_image', 'file_type', 'id', 'language', 'publication_year', 'status', 'tags', 'title'].sort(),
     )
+    expect(data.results[0].cover_image).toContain('/cover/')
+    const cover = await mock.getResourceCover(data.results[0].id)
+    expect(cover.size).toBeGreaterThan(100)
   })
 
   it('هر منبع آرایه categories دارد و category قدیمی حذف شده', async () => {
@@ -87,6 +90,9 @@ describe('mock: فهرست منابع (مطابق قرارداد)', () => {
     ])
     expect(data.results.every((item) => item.access_policy === 'public' && item.status === 'published')).toBe(true)
     expect(data.results.some((item) => item.title === 'نقد ادبی معاصر')).toBe(false)
+    expect(Object.keys(data.results[0]).sort()).toEqual(
+      ['access_policy', 'access_status', 'authors', 'calendar', 'categories', 'cover_image', 'file_type', 'id', 'language', 'publication_year', 'status', 'tags', 'title'].sort(),
+    )
   })
 
   it('کاربر واردشده منبع ثبت‌نامی و اشتراکی دیدنی را هم در محبوب‌ها می‌بیند', async () => {

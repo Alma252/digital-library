@@ -187,8 +187,7 @@
 
 @media (min-width: 900px) {
   .account-side {
-    position: sticky;
-    inset-block-start: calc(var(--header-h) + var(--space-4));
+    position: static;
   }
 }
 

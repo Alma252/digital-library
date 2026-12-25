@@ -9,9 +9,7 @@
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  /* در عرض کم ناحیه گرید به اندازه خود منو است، پس sticky اثری ندارد. */
-  position: sticky;
-  inset-block-start: calc(var(--header-h) + var(--space-4));
+  position: static;
 }
 
 @media (min-width: 900px) {

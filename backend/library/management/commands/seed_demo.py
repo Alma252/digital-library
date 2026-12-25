@@ -20,6 +20,9 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.utils import timezone
 
+from PIL import Image, ImageDraw, ImageFont
+
+from library.cover_storage import cover_path, encode_cover, is_cover_key, remove_cover, store_cover
 from library.models import (
     AccessGrant, ActivityLog, Author, Category, FileVersion,
     Plan, Resource, ResourceFile, Subscription,
@@ -144,6 +147,94 @@ def _make_pdf(label):
     return bytes(out)
 
 
+COVER_PALETTES = [
+    ((61, 45, 120), (244, 231, 197)),
+    ((31, 79, 120), (231, 243, 255)),
+    ((31, 90, 69), (231, 247, 239)),
+    ((122, 61, 44), (255, 232, 220)),
+    ((106, 47, 92), (253, 231, 244)),
+    ((106, 84, 36), (255, 244, 214)),
+]
+
+
+def _cover_font(size, bold=False, latin=False):
+    if latin:
+        names = (
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold
+            else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        )
+    else:
+        names = (
+            "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Bold.ttf" if bold
+            else "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold
+            else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        )
+    for name in names:
+        if Path(name).is_file():
+            return ImageFont.truetype(name, size)
+    return ImageFont.load_default()
+
+
+def _wrap_cover_text(draw, text, font, max_width, direction, language):
+    words = str(text).split()
+    lines = []
+    current = ""
+    for word in words:
+        trial = word if not current else f"{current} {word}"
+        box = draw.textbbox((0, 0), trial, font=font, direction=direction, language=language)
+        if box[2] - box[0] <= max_width or not current:
+            current = trial
+        else:
+            lines.append(current)
+            current = word
+    if current:
+        lines.append(current)
+    return lines[:4]
+
+
+def make_demo_cover(title, author="", language="fa"):
+    """جلد نمونه با عنوان و نویسنده. فقط برای داده‌ی دمو است."""
+    width, height = 600, 900
+    palette = COVER_PALETTES[sum(ord(char) for char in title) % len(COVER_PALETTES)]
+    background, ink = palette
+    image = Image.new("RGB", (width, height), background)
+    draw = ImageDraw.Draw(image)
+    draw.rectangle((0, 0, 28, height), fill=tuple(max(0, channel - 28) for channel in background))
+    draw.rectangle((56, 48, width - 40, height - 48), outline=ink, width=3)
+    latin = language == "en" or not any("\u0600" <= char <= "\u06ff" for char in title)
+    direction = "ltr" if latin else "rtl"
+    title_font = _cover_font(42 if latin else 46, bold=True, latin=latin)
+    author_font = _cover_font(26 if latin else 28, latin=latin)
+    y = 340
+    for line in _wrap_cover_text(draw, title, title_font, 460, direction, language or "fa"):
+        draw.text((width / 2 + 8, y), line, font=title_font, fill=ink, anchor="mm", direction=direction, language=language or "fa")
+        y += 62
+    if author:
+        draw.text(
+            (width / 2 + 8, y + 24), author, font=author_font, fill=ink,
+            anchor="mm", direction=direction, language=language or "fa",
+        )
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG")
+    buffer.seek(0)
+    return encode_cover(buffer)
+
+
+def cover_is_placeholder(key):
+    if not is_cover_key(key):
+        return True
+    try:
+        path = cover_path(key)
+        if not path.is_file():
+            return True
+        with Image.open(path) as image:
+            colors = image.convert("RGB").getcolors(maxcolors=32)
+            return colors is not None and len(colors) <= 16
+    except (OSError, ValueError):
+        return True
+
+
 def _make_epub(label):
     """یک EPUB حداقلی. تاریخ ثابت می‌ذاریم تا sha256 بین اجراها عوض نشه."""
     buf = io.BytesIO()
@@ -214,6 +305,8 @@ class Command(BaseCommand):
     def _reset(self):
         plan_names = [p["name"] for p in PLANS]
         User.objects.filter(username__in=[u for u, _ in USERS]).delete()
+        for resource in Resource.objects.filter(title__in=[r["title"] for r in RESOURCES]):
+            remove_cover(resource.cover_image)
         Resource.objects.filter(title__in=[r["title"] for r in RESOURCES]).delete()
         Subscription.objects.filter(plan__name__in=plan_names).delete()
         Plan.objects.filter(name__in=plan_names).delete()
@@ -281,9 +374,27 @@ class Command(BaseCommand):
             resource.categories.set([cats[n] for n in spec["categories"]])
             if spec["file"]:
                 self._ensure_file(resource, spec["file"], librarian, index)
+            if not spec.get("deleted"):
+                self._ensure_cover(resource)
             result[spec["title"]] = resource
         return result
 
+
+    def _ensure_cover(self, resource):
+        if not cover_is_placeholder(resource.cover_image):
+            return
+        previous = resource.cover_image
+        author = resource.authors.order_by("name").first()
+        content = make_demo_cover(
+            resource.title,
+            author.name if author else "",
+            resource.language or "fa",
+        )
+        key = store_cover(content)
+        resource.cover_image = key
+        resource.save(update_fields=["cover_image"])
+        if previous and previous != key:
+            remove_cover(previous)
 
     def _ensure_file(self, resource, file_type, librarian, index):
         resource_file, _ = ResourceFile.objects.get_or_create(

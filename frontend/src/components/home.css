@@ -1,0 +1,291 @@
+.home-categories {
+  margin-block: var(--space-6) var(--space-5);
+}
+
+.home-categories__row {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 12px;
+  align-items: stretch;
+  padding: 0;
+  margin: var(--space-4) 0 0;
+  list-style: none;
+}
+
+.home-categories__row > li {
+  display: flex;
+  min-width: 0;
+}
+
+.home-category {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  width: 100%;
+  min-height: 156px;
+  height: 100%;
+  padding: 18px 10px 16px;
+  font: inherit;
+  color: var(--text);
+  cursor: pointer;
+  background: #f7f6fc;
+  border: 1px solid rgb(81 67 199 / 8%);
+  border-radius: 16px;
+  box-shadow: none;
+  transition:
+    transform 180ms ease,
+    border-color 180ms ease,
+    box-shadow 180ms ease;
+}
+
+.home-category:hover,
+.home-category:focus-visible {
+  transform: translateY(-2px);
+  border-color: rgb(81 67 199 / 18%);
+  box-shadow: 0 8px 18px rgb(41 35 95 / 8%);
+}
+
+.home-category:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.home-category__icon {
+  display: grid;
+  flex: 0 0 52px;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  color: #5143c7;
+  background: #ece8ff;
+  border-radius: 14px;
+}
+
+.home-category strong {
+  display: block;
+  min-height: 1.5em;
+  font-size: var(--text-sm);
+  font-weight: 700;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.home-category span:last-child {
+  margin-block-start: auto;
+  font-size: var(--text-xs);
+  line-height: 1.4;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.home-category--literature { background: #f6f3ff; }
+.home-category--history { background: #f4f8fc; }
+.home-category--novel { background: #fdf4f7; }
+.home-category--math { background: #f3faf6; }
+.home-category--poetry { background: #fff7f1; }
+.home-category--science { background: #f2f8fc; }
+.home-category--computer { background: #f3f5fc; }
+
+.home-category--literature .home-category__icon { background: #ebe4ff; color: #5b4bb8; }
+.home-category--history .home-category__icon { background: #e4eef8; color: #3d6488; }
+.home-category--novel .home-category__icon { background: #f8e4ec; color: #9a4568; }
+.home-category--math .home-category__icon { background: #dff3e8; color: #2f7a5c; }
+.home-category--poetry .home-category__icon { background: #fde8d8; color: #a35b3c; }
+.home-category--science .home-category__icon { background: #deeff8; color: #2f6f92; }
+.home-category--computer .home-category__icon { background: #e4e8f8; color: #44548f; }
+
+.home-feature {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(500px, 540px);
+  gap: 20px;
+  align-items: stretch;
+  margin-block: var(--space-5);
+}
+
+.home-feature .shelves,
+.home-feature .shelf,
+.home-feature .shelf__row {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.home-feature .shelves {
+  margin-block: 0;
+  align-self: stretch;
+}
+
+.home-feature .shelves,
+.home-feature .shelf {
+  overflow: hidden;
+}
+
+.home-feature .shelf-card {
+  flex-basis: calc((100% - 3 * var(--space-4)) / 4);
+}
+
+.home-feature .shelf-card .resource-card__cover {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 2 / 3;
+}
+
+.home-promo {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  color: #fff;
+  border-radius: 18px;
+  background: #2c2748;
+}
+
+.home-promo__image {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 42%;
+}
+
+.home-promo__copy {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  align-content: end;
+  gap: 6px;
+  height: 100%;
+  min-height: 0;
+  padding: 22px 22px 20px;
+  background: linear-gradient(to top, rgb(24 20 52 / 78%) 0%, rgb(24 20 52 / 34%) 46%, rgb(24 20 52 / 8%) 100%);
+}
+
+.home-promo h2,
+.home-promo p {
+  margin: 0;
+}
+
+.home-promo h2 {
+  font-size: 1.15rem;
+  font-weight: 800;
+  line-height: 1.5;
+}
+
+.home-promo p {
+  max-width: 22ch;
+  font-size: var(--text-sm);
+  line-height: 1.7;
+  color: rgb(255 255 255 / 88%);
+}
+
+.shelf-card__fav {
+  position: absolute;
+  inset-block-start: 8px;
+  inset-inline-start: 8px;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  color: #5143c7;
+  cursor: pointer;
+  background: #fff;
+  border: 0;
+  border-radius: 50%;
+  box-shadow: 0 2px 8px rgb(41 35 95 / 16%);
+}
+
+.shelf-card__fav--on {
+  color: #fff;
+  background: #5143c7;
+}
+
+.filters {
+  background: #fff;
+  border: 1px solid rgb(81 67 199 / 10%);
+  box-shadow: 0 10px 28px rgb(41 35 95 / 6%);
+}
+
+@media (max-width: 1279px) {
+  .home-categories__row {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .home-feature {
+    grid-template-columns: 1fr;
+  }
+
+  .home-promo__copy {
+    aspect-ratio: 16 / 7;
+  }
+
+  .home-feature .shelf-card {
+    flex-basis: calc((100% - 4 * var(--space-4)) / 5);
+  }
+}
+
+@media (max-width: 900px) {
+  .home-feature .shelf-card {
+    flex-basis: calc((100% - 3 * var(--space-4)) / 4);
+  }
+}
+
+@media (max-width: 640px) {
+  .home-categories__row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .home-feature .shelf-card {
+    flex-basis: calc((100% - var(--space-4)) / 2);
+  }
+
+  .home-category {
+    min-height: 142px;
+    padding: 16px 8px 14px;
+  }
+
+  .home-promo__copy {
+    aspect-ratio: 16 / 8;
+    padding: 18px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home-category {
+    transition: none;
+  }
+
+  .home-category:hover,
+  .home-category:focus-visible {
+    transform: none;
+  }
+}
+
+[data-theme="dark"] .home-category,
+[data-theme="dark"] .filters {
+  color: var(--text);
+  border-color: rgb(255 255 255 / 8%);
+}
+
+[data-theme="dark"] .home-category--literature { background: #2a2540; }
+[data-theme="dark"] .home-category--history { background: #24303a; }
+[data-theme="dark"] .home-category--novel { background: #3a2730; }
+[data-theme="dark"] .home-category--math { background: #24352e; }
+[data-theme="dark"] .home-category--poetry { background: #3a2c24; }
+[data-theme="dark"] .home-category--science { background: #24343c; }
+[data-theme="dark"] .home-category--computer { background: #282c3c; }
+
+[data-theme="dark"] .home-category--literature .home-category__icon { background: #3b3360; color: #d4ccff; }
+[data-theme="dark"] .home-category--history .home-category__icon { background: #314656; color: #c5ddf0; }
+[data-theme="dark"] .home-category--novel .home-category__icon { background: #553844; color: #f0c9d6; }
+[data-theme="dark"] .home-category--math .home-category__icon { background: #2f4a40; color: #c6ead9; }
+[data-theme="dark"] .home-category--poetry .home-category__icon { background: #554036; color: #f0d2c2; }
+[data-theme="dark"] .home-category--science .home-category__icon { background: #314854; color: #c5e2f0; }
+[data-theme="dark"] .home-category--computer .home-category__icon { background: #343a58; color: #d0d6f4; }
+
+[data-theme="dark"] .filters {
+  background: var(--surface);
+}

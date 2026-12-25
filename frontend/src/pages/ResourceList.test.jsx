@@ -83,7 +83,7 @@ describe('صفحه فهرست منابع (VIEW-01، VIEW-04، SRCH)', () => {
 
     expect(screen.getByRole('checkbox', { name: 'ادبیات' })).toBeChecked()
     expect(screen.getByRole('checkbox', { name: 'تاریخ' })).toBeChecked()
-    expect(screen.getByText('۲')).toBeInTheDocument()
+    expect(document.querySelector('.multi-filter__badge')).toHaveTextContent('۲')
   })
 
   it('برداشتن تیک یک دسته، فقط همان را از URL برمی‌دارد', async () => {
@@ -173,7 +173,7 @@ describe('کتاب‌های محبوب', () => {
     renderList()
     const popular = await screen.findByRole('heading', { name: 'کتاب‌های محبوب و پرطرفدار' })
     const shelf = popular.closest('section')
-    expect(within(shelf).getAllByRole('link', { name: /تاریخ معاصر ایران/ }).length).toBeGreaterThan(0)
+    expect((await within(shelf).findAllByRole('link', { name: /تاریخ معاصر ایران/ })).length).toBeGreaterThan(0)
     expect(within(shelf).getByRole('link', { name: 'مشاهده‌ی همه ←' })).toHaveAttribute('href', '/?popular=1')
 
     await userEvent.click(within(shelf).getByRole('link', { name: 'مشاهده‌ی همه ←' }))
@@ -181,6 +181,6 @@ describe('کتاب‌های محبوب', () => {
     expect(where()).toBe('/?popular=1')
     await screen.findByText('۴ منبع')
     expect(screen.getByText('مرتب‌شده بر اساس مطالعهٔ موفق، و در صورت تساوی مشاهدهٔ صفحه.')).toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: 'تازه‌ترین منابع' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'کتاب‌های جدید' })).not.toBeInTheDocument()
   })
 })

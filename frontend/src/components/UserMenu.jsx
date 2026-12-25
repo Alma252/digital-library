@@ -65,11 +65,11 @@ export default function UserMenu({ user, canCreate = false, onLogout }) {
         aria-controls={open ? 'user-menu-panel' : undefined}
         onClick={() => setOpen((value) => !value)}
       >
-        <Avatar name={user.username} src={avatarSrc || avatarOf(user)} size={38} />
+        <Avatar name={user.username} src={avatarSrc || avatarOf(user)} size={52} />
         <span className="user-menu__name">
           <bdi>{user.username}</bdi>
         </span>
-        <Icon name="chevronDown" size={16} />
+        <Icon name="chevronDown" size={18} />
       </button>
 
       {open && (
@@ -85,6 +85,12 @@ export default function UserMenu({ user, canCreate = false, onLogout }) {
               <Link to="/dashboard" onClick={close}>
                 <Icon name="grid" size={18} />
                 داشبورد
+              </Link>
+            </li>
+            <li>
+              <Link to="/dashboard/account" onClick={close}>
+                <Icon name="user" size={18} />
+                حساب شخصی
               </Link>
             </li>
             <li>

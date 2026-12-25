@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import ActiveFilters from '../components/ActiveFilters.jsx'
 import Pagination from '../components/Pagination.jsx'
 import ResourceCard from '../components/ResourceCard.jsx'
@@ -13,10 +13,13 @@ import useShelves from '../hooks/useShelf.js'
 import useCategories from '../hooks/useCategories.js'
 import { faNumber } from '../utils/format.js'
 import { FILTER_KEYS, buildResourceParams } from '../utils/searchParams.js'
-import { createSavedSearch } from '../api/account.js'
+import { addFavorite, createSavedSearch, listFavorites, removeFavorite } from '../api/account.js'
 import { listPopularResources, listResources } from '../api/resources.js'
 import { parseApiError } from '../utils/errors.js'
+import promoImage from '../assets/library-banner.jpg'
+import Icon from '../components/Icon.jsx'
 import '../components/resource-list.css'
+import '../components/home.css'
 import './account.css'
 
 const VIEW_STORAGE_KEY = 'resources_view'
@@ -29,19 +32,18 @@ function readStoredView() {
   }
 }
 
-function CategoryIcon() {
-  return (
-    <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" focusable="false">
-      <path
-        d="M3 6.5 10 3l7 3.5v7L10 17l-7-3.5v-7Z"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinejoin="round"
-      />
-      <path d="M3 6.5 10 10l7-3.5M10 10v7" fill="none" stroke="currentColor" strokeWidth="1.5" />
-    </svg>
-  )
+const CATEGORY_LOOK = {
+  ادبیات: { icon: 'bookOpen', tone: 'literature' },
+  تاریخ: { icon: 'landmark', tone: 'history' },
+  رمان: { icon: 'bookHeart', tone: 'novel' },
+  ریاضی: { icon: 'graduationCap', tone: 'math' },
+  شعر: { icon: 'feather', tone: 'poetry' },
+  علوم: { icon: 'atom', tone: 'science' },
+  کامپیوتر: { icon: 'monitor', tone: 'computer' },
+}
+
+function categoryLook(name) {
+  return CATEGORY_LOOK[name] || { icon: 'bookOpen', tone: 'literature' }
 }
 
 function GridIcon() {
@@ -101,6 +103,7 @@ function ErrorState({ error, onRetry, isAuthenticated }) {
 
 export default function ResourceList() {
   const { isAuthenticated } = useAuth()
+  const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const { categories, loaded: categoriesLoaded } = useCategories()
   const [view, setView] = useState(readStoredView)
@@ -108,6 +111,8 @@ export default function ResourceList() {
   const [saveMessage, setSaveMessage] = useState('')
   const [saveError, setSaveError] = useState('')
   const [savingSearch, setSavingSearch] = useState(false)
+  const [favoriteIds, setFavoriteIds] = useState(() => new Set())
+  const [categoryCounts, setCategoryCounts] = useState({})
   const listTopRef = useRef(null)
 
   useEffect(() => {
@@ -130,14 +135,78 @@ export default function ResourceList() {
   const listFetcher = popularView ? listPopularResources : listResources
 
   const { status, data, error, reload } = useResourceList(listParams, listFetcher)
-  const MIN_SHELF_ITEMS = 4
-  // قفسه‌ها همراه دسته‌ها شروع می‌شوند (نه بعد از رسیدن فهرست) تا همه با هم بیایند
-  const shelves = useShelves(categories, !hasFilters && categoriesLoaded)
-  const shelvesPending = !hasFilters && (!categoriesLoaded || shelves.some((shelf) => shelf.status === 'loading'))
-  const visibleShelves = shelves.filter((shelf) => {
-    if (shelf.key === 'popular') return shelf.status === 'loading' || shelf.items.length > 0
-    return shelf.status === 'loading' || shelf.items.length >= MIN_SHELF_ITEMS
-  })
+  const shelves = useShelves(!hasFilters)
+  const shelvesPending = !hasFilters && shelves.some((shelf) => shelf.status === 'loading')
+  const popularShelf = shelves.find((shelf) => shelf.key === 'popular')
+  const latestShelf = shelves.find((shelf) => shelf.key === 'latest')
+
+  useEffect(() => {
+    if (!isAuthenticated) {
+      setFavoriteIds(new Set())
+      return undefined
+    }
+    let ignore = false
+    async function loadFavorites() {
+      const ids = new Set()
+      for (let pageNumber = 1; pageNumber <= 40; pageNumber += 1) {
+        const payload = await listFavorites({ page: pageNumber, page_size: 50 })
+        for (const item of payload.results) ids.add(item.id)
+        if (!payload.next) break
+      }
+      if (!ignore) setFavoriteIds(ids)
+    }
+    loadFavorites().catch(() => {
+      if (!ignore) setFavoriteIds(new Set())
+    })
+    return () => {
+      ignore = true
+    }
+  }, [isAuthenticated])
+
+  useEffect(() => {
+    if (hasFilters || !categoriesLoaded || categories.length === 0) return undefined
+    let ignore = false
+    Promise.all(
+      categories.map(async (category) => {
+        const payload = await listResources({ category: String(category.id), page_size: 1 })
+        return [category.id, payload.count]
+      }),
+    )
+      .then((entries) => {
+        if (!ignore) setCategoryCounts(Object.fromEntries(entries))
+      })
+      .catch(() => {
+        if (!ignore) setCategoryCounts({})
+      })
+    return () => {
+      ignore = true
+    }
+  }, [categories, categoriesLoaded, hasFilters])
+
+  async function toggleFavorite(resource) {
+    if (!isAuthenticated) {
+      navigate('/login')
+      return
+    }
+    const saved = favoriteIds.has(resource.id)
+    setFavoriteIds((current) => {
+      const next = new Set(current)
+      if (saved) next.delete(resource.id)
+      else next.add(resource.id)
+      return next
+    })
+    try {
+      if (saved) await removeFavorite(resource.id)
+      else await addFavorite(resource.id)
+    } catch {
+      setFavoriteIds((current) => {
+        const next = new Set(current)
+        if (saved) next.add(resource.id)
+        else next.delete(resource.id)
+        return next
+      })
+    }
+  }
 
   const update = useCallback(
     (changes, options) => {
@@ -191,8 +260,6 @@ export default function ResourceList() {
     update({ page: next > 1 ? String(next) : '' })
     scrollToListTop()
   }
-
-  const topCategories = categories.filter((category) => category.parent == null).slice(0, 8)
 
   let content
   if (status === 'error') {
@@ -261,42 +328,79 @@ export default function ResourceList() {
 
       {!hasFilters && (
         <>
-          {topCategories.length > 0 && (
-            <section className="popular-categories" aria-labelledby="popular-categories-title">
-              <h2 id="popular-categories-title" className="section-title">
-                مرور دسته‌بندی‌ها
+          {categories.length > 0 && (
+            <section className="home-categories" aria-labelledby="home-categories-title">
+              <h2 id="home-categories-title" className="section-title">
+                دسته‌بندی‌های کتاب
               </h2>
-              <ul className="popular-categories__row">
-                {topCategories.map((category) => (
+              <ul className="home-categories__row">
+                {categories.map((category) => {
+                  const look = categoryLook(category.name)
+                  return (
                   <li key={category.id}>
                     <button
                       type="button"
-                      className="category-chip"
+                      className={`home-category home-category--${look.tone}`}
                       onClick={() => update({ category: [String(category.id)], page: '' })}
                     >
-                      <CategoryIcon />
-                      {category.name}
+                      <span className="home-category__icon" aria-hidden="true">
+                        <Icon name={look.icon} size={26} />
+                      </span>
+                      <strong>{category.name}</strong>
+                      <span>
+                        {categoryCounts[category.id] == null
+                          ? 'در حال شمارش'
+                          : `${faNumber(categoryCounts[category.id])} کتاب`}
+                      </span>
                     </button>
                   </li>
-                ))}
+                  )
+                })}
               </ul>
             </section>
           )}
 
-          {!categoriesLoaded && (
-            <div className="shelf-placeholder" aria-hidden="true" />
-          )}
-          {visibleShelves.length > 0 && (
-            <div className="shelves" aria-busy={shelvesPending}>
-              {visibleShelves.map((shelf) => (
+          <div className="home-feature">
+            {popularShelf && (
+              <div className="shelves" aria-busy={shelvesPending}>
                 <Shelf
-                  key={shelf.key}
-                  title={shelf.title}
-                  viewAllTo={shelf.viewAllTo}
-                  status={shelf.status}
-                  items={shelf.items}
+                  title={popularShelf.title}
+                  viewAllTo={popularShelf.viewAllTo}
+                  status={popularShelf.status}
+                  items={popularShelf.items}
+                  favoriteIds={favoriteIds}
+                  onToggleFavorite={toggleFavorite}
                 />
-              ))}
+              </div>
+            )}
+            <aside className="home-promo" aria-labelledby="home-promo-title">
+              <img
+                className="home-promo__image"
+                src={promoImage}
+                alt=""
+                width={2000}
+                height={1333}
+              />
+              <div className="home-promo__copy">
+                <h2 id="home-promo-title">ادامه مسیر دانایی</h2>
+                <p>هر کتاب، یک دنیای جدید است.</p>
+              </div>
+              <span className="visually-hidden">
+                عکس: Rodrigo Argenton، کتابخانه وست‌مونت، Wikimedia Commons، CC BY-SA 4.0
+              </span>
+            </aside>
+          </div>
+
+          {latestShelf && (
+            <div className="shelves" aria-busy={shelvesPending}>
+              <Shelf
+                title={latestShelf.title}
+                viewAllTo={latestShelf.viewAllTo}
+                status={latestShelf.status}
+                items={latestShelf.items}
+                favoriteIds={favoriteIds}
+                onToggleFavorite={toggleFavorite}
+              />
             </div>
           )}
         </>

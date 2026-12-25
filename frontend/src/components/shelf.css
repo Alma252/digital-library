@@ -101,9 +101,14 @@
 }
 
 .shelf-card {
-  flex: 0 0 150px;
+  flex: 0 0 166px;
   min-width: 0;
+  padding: var(--space-2);
   scroll-snap-align: start;
+  background: #fff;
+  border: 1px solid rgb(81 67 199 / 8%);
+  border-radius: 16px;
+  box-shadow: 0 6px 16px rgb(41 35 95 / 6%);
 }
 
 .shelf-card__link {

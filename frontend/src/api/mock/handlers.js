@@ -878,13 +878,47 @@ export async function updateResource(id, payload = {}) {
 }
 const resourceCovers = new Map()
 
+function escapeXml(value) {
+  return String(value ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+}
+
+function demoCoverBlob(resource) {
+  const palettes = [
+    ['#3d2d78', '#f4e7c5'],
+    ['#1f4f78', '#e7f3ff'],
+    ['#1f5a45', '#e7f7ef'],
+    ['#7a3d2c', '#ffe8dc'],
+    ['#6a2f5c', '#fde7f4'],
+    ['#6a5424', '#fff4d6'],
+  ]
+  let hash = 0
+  for (const char of resource.title) hash = (hash * 31 + char.codePointAt(0)) >>> 0
+  const [background, ink] = palettes[hash % palettes.length]
+  const title = escapeXml(resource.title)
+  const author = escapeXml(resource.authors?.[0]?.name || 'نویسنده نامشخص')
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="900" viewBox="0 0 600 900">
+    <rect width="600" height="900" fill="${background}"/>
+    <rect x="28" y="0" width="22" height="900" fill="rgb(0 0 0 / 22%)"/>
+    <rect x="64" y="48" width="488" height="804" fill="none" stroke="${ink}" stroke-width="3"/>
+    <text x="300" y="430" text-anchor="middle" fill="${ink}" font-size="42" font-family="Noto Naskh Arabic, Vazirmatn, sans-serif" direction="rtl">${title}</text>
+    <text x="300" y="500" text-anchor="middle" fill="${ink}" font-size="26" font-family="Noto Naskh Arabic, Vazirmatn, sans-serif" direction="rtl">${author}</text>
+  </svg>`
+  return new Blob([svg], { type: 'image/svg+xml' })
+}
+
 export async function getResourceCover(id) {
   await delay(100)
   const resource = findActiveResource(id)
-  if (!canSee(resource, currentUser()) || !resourceCovers.has(id)) {
+  if (!canSee(resource, currentUser())) {
     throw apiError(404, { code: 'not_found', message: 'تصویر جلد پیدا نشد.' })
   }
-  return resourceCovers.get(id)
+  if (resourceCovers.has(id)) return resourceCovers.get(id)
+  if (resource.cover_image) return demoCoverBlob(resource)
+  throw apiError(404, { code: 'not_found', message: 'تصویر جلد پیدا نشد.' })
 }
 
 export async function uploadResourceCover(id, file) {

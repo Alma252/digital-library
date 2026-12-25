@@ -94,7 +94,7 @@ export default function Layout() {
           )}
           {user && (
             <NavLink to="/dashboard" className="header__link header__link--accent">
-              <Icon name="cap" size={18} />
+              <Icon name="dashboard" size={18} />
               داشبورد
             </NavLink>
           )}
@@ -125,9 +125,13 @@ export default function Layout() {
           </button>
         </div>
       </header>
-      {isHome && <Hero />}
+      {isHome && (
+        <div className="home-hero">
+          <Hero />
+        </div>
+      )}
       <main
-        className={isHome ? 'container container--wide' : pathname.startsWith('/dashboard') ? 'container container--bleed' : 'container'}
+        className={isHome ? 'container container--wide home-main' : pathname.startsWith('/dashboard') ? 'container container--bleed' : 'container'}
         id="main"
         tabIndex={-1}
       >
