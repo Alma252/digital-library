@@ -43,9 +43,9 @@ export default function App() {
 
         <Route element={<ProtectedRoute />}>
           <Route path="change-password" element={<ChangePassword />} />
+          <Route path="dashboard/account" element={<Account />} />
           <Route path="dashboard" element={<DashboardLayout />}>
             <Route index element={<Dashboard />} />
-            <Route path="account" element={<Account />} />
             <Route element={<ProtectedRoute roles={["admin"]} />}>
               <Route path="users" element={<Users />} />
               <Route path="grants" element={<Grants />} />

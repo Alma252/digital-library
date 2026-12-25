@@ -13,7 +13,10 @@ import useShelves from '../hooks/useShelf.js'
 import useCategories from '../hooks/useCategories.js'
 import { faNumber } from '../utils/format.js'
 import { FILTER_KEYS, buildResourceParams } from '../utils/searchParams.js'
+import { createSavedSearch } from '../api/account.js'
+import { parseApiError } from '../utils/errors.js'
 import '../components/resource-list.css'
+import './account.css'
 
 const VIEW_STORAGE_KEY = 'resources_view'
 
@@ -100,6 +103,10 @@ export default function ResourceList() {
   const [searchParams, setSearchParams] = useSearchParams()
   const { categories, loaded: categoriesLoaded } = useCategories()
   const [view, setView] = useState(readStoredView)
+  const [saveName, setSaveName] = useState('')
+  const [saveMessage, setSaveMessage] = useState('')
+  const [saveError, setSaveError] = useState('')
+  const [savingSearch, setSavingSearch] = useState(false)
   const listTopRef = useRef(null)
 
   useEffect(() => {
@@ -281,6 +288,40 @@ export default function ResourceList() {
         <div className="filtered-summary">
           <ActiveFilters filters={filters} categories={categories} onChange={update} onClear={clearFilters} />
           {summary}
+          {isAuthenticated && Object.keys(errors).length === 0 && (
+            <form
+              className="account-inline"
+              onSubmit={async (event) => {
+                event.preventDefault()
+                setSavingSearch(true)
+                setSaveError('')
+                setSaveMessage('')
+                const query = { ...params }
+                delete query.page
+                if (query.category) query.category = query.category.map(Number)
+                if (query.in_text) query.in_text = true
+                if (query.accessible) query.accessible = true
+                try {
+                  await createSavedSearch({ name: saveName, query })
+                  setSaveName('')
+                  setSaveMessage('جست‌وجو ذخیره شد.')
+                } catch (failure) {
+                  const parsed = parseApiError(failure)
+                  setSaveError(parsed.fieldErrors.name || parsed.fieldErrors.query || parsed.formErrors[0] || parsed.message)
+                } finally {
+                  setSavingSearch(false)
+                }
+              }}
+            >
+              <label>
+                نام جست‌وجو
+                <input value={saveName} onChange={(event) => setSaveName(event.target.value)} />
+              </label>
+              <button type="submit" className="btn btn--secondary btn--sm" disabled={savingSearch}>ذخیره این جست‌وجو</button>
+              {saveMessage && <p role="status">{saveMessage}</p>}
+              {saveError && <p className="form-alert" role="alert">{saveError}</p>}
+            </form>
+          )}
         </div>
       )}
 

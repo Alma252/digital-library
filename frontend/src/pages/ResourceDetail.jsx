@@ -4,6 +4,8 @@ import { Fragment, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import ResourceCover from '../components/ResourceCover.jsx'
 import ResourceActions from '../components/ResourceActions.jsx'
+import ResourcePersonal from '../components/ResourcePersonal.jsx'
+import '../pages/account.css'
 import { archiveResource, deleteResource, publishResource } from '../api/resources.js'
 import { downloadResourceFile, saveBlob } from '../api/files.js'
 import StateMessage from '../components/StateMessage.jsx'
@@ -232,6 +234,7 @@ export default function ResourceDetail() {
           onAction={runAction}
           busyAction={actionLoading}
         />
+        {isAuthenticated && <ResourcePersonal resourceId={id} />}
         {notice && (
           <p className="detail__notice" role="status">
             {notice}

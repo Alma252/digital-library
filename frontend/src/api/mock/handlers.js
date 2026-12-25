@@ -1123,6 +1123,8 @@ export async function me() {
     subscriptions: mine,
     scope_restricted: Boolean(scope),
     scope_categories: scopeCategories,
+    display_name: user.display_name || '',
+    has_avatar: Boolean(user.avatarBlob),
   }
 }
 
@@ -2578,4 +2580,439 @@ export async function bulkImportResources({ file, allowSimilar = false } = {}) {
   }
 
   return { total: dataRows.length, ...counts, rows }
+}
+
+// ───────── حساب شخصی (قرارداد ۲.۳) ─────────
+
+const MAX_LISTS = 50
+const MAX_LIST_ITEMS = 200
+const MAX_SAVED_SEARCHES = 20
+const QUERY_KEYS = new Set([
+  'search', 'category', 'tag', 'language', 'file_type', 'in_text',
+  'calendar', 'year_from', 'year_to', 'accessible', 'ordering',
+])
+
+const favorites = []
+const readingRows = []
+const personalLists = []
+const personalListItems = []
+const savedSearches = []
+let nextListId = 1
+let nextSearchId = 1
+
+function seedAccount() {
+  const now = Date.now()
+  const rid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+  favorites.push(
+    { user_id: 3, resource_id: rid(1), created_at: new Date(now - 3600_000).toISOString() },
+    { user_id: 3, resource_id: rid(2), created_at: new Date(now - 7200_000).toISOString() },
+  )
+  readingRows.push(
+    { user_id: 3, resource_id: rid(1), status: 'reading', updated_at: new Date(now - 1800_000).toISOString() },
+    { user_id: 3, resource_id: rid(2), status: 'completed', updated_at: new Date(now - 5400_000).toISOString() },
+  )
+  personalLists.push({ id: nextListId, user_id: 3, name: 'منابع دانشگاهی', name_key: normalizeFa('منابع دانشگاهی') })
+  personalListItems.push({ list_id: nextListId, resource_id: rid(1), created_at: new Date(now - 900_000).toISOString() })
+  nextListId += 1
+  savedSearches.push({
+    id: nextSearchId,
+    user_id: 3,
+    name: 'کتاب‌های تاریخ',
+    name_key: normalizeFa('کتاب‌های تاریخ'),
+    query: { search: 'تاریخ' },
+    created_at: new Date(now - 600_000).toISOString(),
+  })
+  nextSearchId += 1
+}
+seedAccount()
+
+function requireLogin() {
+  const user = currentUser()
+  if (!user) throw apiError(401, { code: 'unauthorized', message: 'برای ادامه باید وارد شوید.' })
+  if (user.is_active === false) throw apiError(401, { code: 'unauthorized', message: 'برای ادامه باید وارد شوید.' })
+  return user
+}
+
+function notFound() {
+  throw apiError(404, { code: 'not_found', message: 'مورد درخواستی پیدا نشد.' })
+}
+
+function visibleResource(id, user) {
+  const resource = resources.find((item) => item.id === id && !item.is_deleted)
+  if (!resource || !canSee(resource, user)) notFound()
+  return resource
+}
+
+function visibleItems(user, rows, timeKey) {
+  return rows
+    .map((row) => ({ row, resource: resources.find((item) => item.id === row.resource_id) }))
+    .filter(({ resource }) => resource && !resource.is_deleted && canSee(resource, user))
+    .sort((a, b) => String(b.row[timeKey]).localeCompare(String(a.row[timeKey])) || String(a.resource.id).localeCompare(String(b.resource.id)))
+    .map(({ resource }) => toListItem(resource, user))
+}
+
+function utcDayStart(date) {
+  return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate())
+}
+
+function successfulReads(user) {
+  return usageEvents.filter((event) => {
+    if (event.user_id !== user.id || event.kind !== 'read' || !event.success) return false
+    const resource = resources.find((item) => item.id === event.resource_id)
+    return Boolean(resource && !resource.is_deleted && canSee(resource, user))
+  })
+}
+
+function cleanAccountName(raw, emptyMessage) {
+  if (typeof raw !== 'string') throw validationError({ name: ['نام باید متن باشد.'] })
+  const name = raw.trim()
+  if (!name || name.length > 100 || !normalizeFa(name)) throw validationError({ name: [emptyMessage] })
+  return { name, name_key: normalizeFa(name) }
+}
+
+function cleanSavedQuery(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw validationError({ query: ['پارامترهای جست‌وجو باید یک شیء باشد.'] })
+  }
+  const unknown = Object.keys(raw).filter((key) => !QUERY_KEYS.has(key)).sort()
+  if (unknown.length > 0) throw validationError({ query: [`کلید ناشناخته: ${unknown.join('، ')}`] })
+  const query = {}
+  if (raw.search !== undefined && raw.search !== null && raw.search !== '') {
+    if (typeof raw.search !== 'string') throw validationError({ search: ['عبارت جست‌وجو باید متن باشد.'] })
+    query.search = raw.search.trim()
+  }
+  for (const field of ['category', 'tag']) {
+    if (raw[field] !== undefined && raw[field] !== null && !(Array.isArray(raw[field]) && raw[field].length === 0)) {
+      if (!Array.isArray(raw[field]) || raw[field].length === 0) throw validationError({ [field]: ['باید آرایه‌ای از شناسه باشد.'] })
+      query[field] = raw[field].map((item) => {
+        if (typeof item !== 'number' || !Number.isInteger(item)) throw validationError({ [field]: ['شناسه باید عدد صحیح باشد.'] })
+        return item
+      })
+    }
+  }
+  for (const field of ['language', 'file_type', 'calendar', 'ordering']) {
+    if (raw[field] !== undefined && raw[field] !== null && raw[field] !== '') {
+      if (typeof raw[field] !== 'string') throw validationError({ [field]: ['مقدار باید متن باشد.'] })
+      query[field] = raw[field].trim()
+    }
+  }
+  if (query.file_type && query.file_type !== 'pdf' && query.file_type !== 'epub') {
+    throw validationError({ file_type: ['نوع فایل باید pdf یا epub باشد.'] })
+  }
+  for (const field of ['year_from', 'year_to']) {
+    if (raw[field] !== undefined && raw[field] !== null && raw[field] !== '') {
+      if (typeof raw[field] !== 'number' || !Number.isInteger(raw[field])) throw validationError({ [field]: ['سال باید عدد صحیح باشد.'] })
+      query[field] = raw[field]
+    }
+  }
+  for (const field of ['in_text', 'accessible']) {
+    if (raw[field] !== undefined && raw[field] !== null && raw[field] !== '') {
+      if (raw[field] !== true && raw[field] !== false && raw[field] !== 'true' && raw[field] !== 'false') {
+        throw validationError({ [field]: ['مقدار باید true یا false باشد.'] })
+      }
+      query[field] = raw[field] === true || raw[field] === 'true'
+    }
+  }
+  const meaningful = ['search', 'category', 'tag', 'language', 'file_type', 'calendar', 'year_from', 'year_to']
+    .some((key) => query[key]) || query.in_text === true || query.accessible === true
+  if (!meaningful) throw validationError({ query: ['دست‌کم یک فیلتر جست‌وجو لازم است.'] })
+  return query
+}
+
+function ownList(user, id) {
+  const item = personalLists.find((row) => row.id === Number(id) && row.user_id === user.id)
+  if (!item) notFound()
+  return item
+}
+
+function listPayload(item, user) {
+  const count = personalListItems.filter((row) => {
+    if (row.list_id !== item.id) return false
+    const resource = resources.find((entry) => entry.id === row.resource_id)
+    return Boolean(resource && !resource.is_deleted && canSee(resource, user))
+  }).length
+  return { id: item.id, name: item.name, resources_count: count }
+}
+
+function searchPayload(item) {
+  return { id: item.id, name: item.name, query: item.query, created_at: item.created_at }
+}
+
+export async function updateMe(body = {}) {
+  await delay(200)
+  const user = requireLogin()
+  if ('display_name' in body) {
+    if (typeof body.display_name !== 'string' || body.display_name.length > 50) {
+      throw validationError({ display_name: ['نام نمایشی باید متنی حداکثر ۵۰ نویسه باشد.'] })
+    }
+    user.display_name = body.display_name
+  }
+  return me()
+}
+
+export async function getAvatar() {
+  await delay(100)
+  const user = requireLogin()
+  if (!user.avatarBlob) throw blobError(404, { code: 'not_found', message: 'مورد درخواستی پیدا نشد.' })
+  return user.avatarBlob
+}
+
+async function avatarKind(file) {
+  const bytes = new Uint8Array(await file.arrayBuffer())
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg'
+  if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return 'image/png'
+  if (bytes.length >= 12 && bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46
+    && bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50) return 'image/webp'
+  return ''
+}
+
+export async function uploadAvatar(file) {
+  await delay(200)
+  const user = requireLogin()
+  if (!file) throw validationError({ avatar: ['فایل عکس لازم است.'] })
+  if (file.size > 2 * 1024 * 1024) {
+    throw apiError(413, { code: 'file_too_large', message: 'حجم عکس پروفایل باید حداکثر ۲ مگابایت باشد.', max_size_bytes: 2 * 1024 * 1024 })
+  }
+  const kind = await avatarKind(file)
+  if (!kind) throw validationError({ avatar: ['فقط تصویر سالم JPG، PNG یا WebP پذیرفته می‌شود.'] })
+  user.avatarBlob = file
+  return { has_avatar: true }
+}
+
+export async function deleteAvatar() {
+  await delay(100)
+  const user = requireLogin()
+  user.avatarBlob = null
+}
+
+export async function getDashboard() {
+  await delay(200)
+  const user = requireLogin()
+  const weekStart = utcDayStart(new Date()) - 6 * 86400_000
+  return {
+    favorites_count: visibleItems(user, favorites.filter((row) => row.user_id === user.id), 'created_at').length,
+    lists_count: personalLists.filter((row) => row.user_id === user.id).length,
+    reading_count: visibleItems(user, readingRows.filter((row) => row.user_id === user.id && row.status === 'reading'), 'updated_at').length,
+    completed_count: visibleItems(user, readingRows.filter((row) => row.user_id === user.id && row.status === 'completed'), 'updated_at').length,
+    reads_this_week: successfulReads(user).filter((event) => new Date(event.created_at).getTime() >= weekStart).length,
+  }
+}
+
+export async function listFavorites(params = {}) {
+  await delay(200)
+  const user = requireLogin()
+  return paginate(visibleItems(user, favorites.filter((row) => row.user_id === user.id), 'created_at'), params, '/me/favorites/')
+}
+
+export async function addFavorite(resourceId) {
+  await delay(150)
+  const user = requireLogin()
+  visibleResource(resourceId, user)
+  if (!favorites.some((row) => row.user_id === user.id && row.resource_id === resourceId)) {
+    favorites.push({ user_id: user.id, resource_id: resourceId, created_at: new Date().toISOString() })
+  }
+  return { favorite: true }
+}
+
+export async function removeFavorite(resourceId) {
+  await delay(150)
+  const user = requireLogin()
+  visibleResource(resourceId, user)
+  const index = favorites.findIndex((row) => row.user_id === user.id && row.resource_id === resourceId)
+  if (index >= 0) favorites.splice(index, 1)
+}
+
+export async function listReading(params = {}) {
+  await delay(200)
+  const user = requireLogin()
+  if (params.status !== 'reading' && params.status !== 'completed') {
+    throw validationError({ status: ['وضعیت باید reading یا completed باشد.'] })
+  }
+  const rows = readingRows.filter((row) => row.user_id === user.id && row.status === params.status)
+  return paginate(visibleItems(user, rows, 'updated_at'), params, '/me/reading/')
+}
+
+export async function setReading(resourceId, status) {
+  await delay(150)
+  const user = requireLogin()
+  visibleResource(resourceId, user)
+  if (status !== 'reading' && status !== 'completed') {
+    throw validationError({ status: ['وضعیت باید reading یا completed باشد.'] })
+  }
+  const existing = readingRows.find((row) => row.user_id === user.id && row.resource_id === resourceId)
+  if (existing) {
+    existing.status = status
+    existing.updated_at = new Date().toISOString()
+  } else {
+    readingRows.push({ user_id: user.id, resource_id: resourceId, status, updated_at: new Date().toISOString() })
+  }
+  return { status }
+}
+
+export async function clearReading(resourceId) {
+  await delay(150)
+  const user = requireLogin()
+  visibleResource(resourceId, user)
+  const index = readingRows.findIndex((row) => row.user_id === user.id && row.resource_id === resourceId)
+  if (index >= 0) readingRows.splice(index, 1)
+}
+
+export async function listPersonalLists(params = {}) {
+  await delay(200)
+  const user = requireLogin()
+  const rows = personalLists
+    .filter((row) => row.user_id === user.id)
+    .sort((a, b) => a.name.localeCompare(b.name, 'fa') || a.id - b.id)
+    .map((row) => listPayload(row, user))
+  return paginate(rows, params, '/me/lists/')
+}
+
+export async function createPersonalList(name) {
+  await delay(150)
+  const user = requireLogin()
+  if (personalLists.filter((row) => row.user_id === user.id).length >= MAX_LISTS) {
+    throw validationError({ non_field_errors: ['تعداد فهرست‌های شخصی به سقف رسیده است.'] })
+  }
+  const cleaned = cleanAccountName(name, 'نام فهرست باید ۱ تا ۱۰۰ نویسه باشد.')
+  if (personalLists.some((row) => row.user_id === user.id && row.name_key === cleaned.name_key)) {
+    throw validationError({ name: ['فهرستی با این نام از قبل دارید.'] })
+  }
+  const item = { id: nextListId, user_id: user.id, name: cleaned.name, name_key: cleaned.name_key }
+  nextListId += 1
+  personalLists.push(item)
+  return listPayload(item, user)
+}
+
+export async function deletePersonalList(id) {
+  await delay(150)
+  const user = requireLogin()
+  const item = ownList(user, id)
+  personalLists.splice(personalLists.indexOf(item), 1)
+  for (let index = personalListItems.length - 1; index >= 0; index -= 1) {
+    if (personalListItems[index].list_id === item.id) personalListItems.splice(index, 1)
+  }
+}
+
+export async function listPersonalListResources(id, params = {}) {
+  await delay(200)
+  const user = requireLogin()
+  const item = ownList(user, id)
+  const rows = personalListItems.filter((row) => row.list_id === item.id)
+  return paginate(visibleItems(user, rows, 'created_at'), params, `/me/lists/${item.id}/resources/`)
+}
+
+export async function addListResource(listId, resourceId) {
+  await delay(150)
+  const user = requireLogin()
+  const item = ownList(user, listId)
+  visibleResource(resourceId, user)
+  if (!personalListItems.some((row) => row.list_id === item.id && row.resource_id === resourceId)) {
+    const visibleCount = listPayload(item, user).resources_count
+    if (visibleCount >= MAX_LIST_ITEMS) {
+      throw validationError({ non_field_errors: ['این فهرست به سقف تعداد منبع رسیده است.'] })
+    }
+    personalListItems.push({ list_id: item.id, resource_id: resourceId, created_at: new Date().toISOString() })
+  }
+  return { id: item.id, resource_id: resourceId }
+}
+
+export async function removeListResource(listId, resourceId) {
+  await delay(150)
+  const user = requireLogin()
+  const item = ownList(user, listId)
+  visibleResource(resourceId, user)
+  const index = personalListItems.findIndex((row) => row.list_id === item.id && row.resource_id === resourceId)
+  if (index >= 0) personalListItems.splice(index, 1)
+}
+
+export async function getReadStats() {
+  await delay(200)
+  const user = requireLogin()
+  const reads = successfulReads(user)
+  const today = utcDayStart(new Date())
+  const days = []
+  for (let offset = 6; offset >= 0; offset -= 1) {
+    const start = today - offset * 86400_000
+    const end = start + 86400_000
+    const date = new Date(start).toISOString().slice(0, 10)
+    days.push({
+      date,
+      reads: reads.filter((event) => {
+        const time = new Date(event.created_at).getTime()
+        return time >= start && time < end
+      }).length,
+    })
+  }
+  return { days }
+}
+
+export async function listMyActivity(params = {}) {
+  await delay(200)
+  const user = requireLogin()
+  const rows = usageEvents
+    .filter((event) => {
+      if (event.user_id !== user.id || !event.success) return false
+      const resource = resources.find((item) => item.id === event.resource_id)
+      return Boolean(resource && !resource.is_deleted && canSee(resource, user))
+    })
+    .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)) || b.id - a.id)
+    .map((event) => {
+      const resource = resources.find((item) => item.id === event.resource_id)
+      return {
+        id: event.id,
+        kind: event.kind,
+        resource: { id: resource.id, title: resource.title },
+        created_at: event.created_at,
+      }
+    })
+  return paginate(rows, params, '/me/activity/')
+}
+
+export async function listSavedSearches(params = {}) {
+  await delay(200)
+  const user = requireLogin()
+  const rows = savedSearches
+    .filter((row) => row.user_id === user.id)
+    .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)) || b.id - a.id)
+    .map(searchPayload)
+  return paginate(rows, params, '/me/saved-searches/')
+}
+
+export async function createSavedSearch(body = {}) {
+  await delay(150)
+  const user = requireLogin()
+  if (savedSearches.filter((row) => row.user_id === user.id).length >= MAX_SAVED_SEARCHES) {
+    throw validationError({ non_field_errors: ['تعداد جست‌وجوهای ذخیره‌شده به سقف رسیده است.'] })
+  }
+  const cleaned = cleanAccountName(body.name, 'نام جست‌وجو باید ۱ تا ۱۰۰ نویسه باشد.')
+  if (savedSearches.some((row) => row.user_id === user.id && row.name_key === cleaned.name_key)) {
+    throw validationError({ name: ['جست‌وجویی با این نام از قبل دارید.'] })
+  }
+  const query = cleanSavedQuery(body.query)
+  const item = {
+    id: nextSearchId,
+    user_id: user.id,
+    name: cleaned.name,
+    name_key: cleaned.name_key,
+    query,
+    created_at: new Date().toISOString(),
+  }
+  nextSearchId += 1
+  savedSearches.push(item)
+  return searchPayload(item)
+}
+
+export async function deleteSavedSearch(id) {
+  await delay(150)
+  const user = requireLogin()
+  const item = savedSearches.find((row) => row.id === Number(id) && row.user_id === user.id)
+  if (!item) notFound()
+  savedSearches.splice(savedSearches.indexOf(item), 1)
+}
+
+export async function runSavedSearch(id, params = {}) {
+  const user = requireLogin()
+  const item = savedSearches.find((row) => row.id === Number(id) && row.user_id === user.id)
+  if (!item) notFound()
+  return listResources({ ...item.query, page: params.page, page_size: params.page_size })
 }

@@ -129,7 +129,11 @@ export default function Layout() {
         </div>
       </header>
       {isHome && <Hero />}
-      <main className={isHome ? 'container container--wide' : 'container'} id="main" tabIndex={-1}>
+      <main
+        className={isHome ? 'container container--wide' : pathname.startsWith('/dashboard') ? 'container container--bleed' : 'container'}
+        id="main"
+        tabIndex={-1}
+      >
         <Outlet />
       </main>
       <Footer />
